@@ -1,0 +1,14 @@
+name: dbt_bigquery_semantic_graph_integration_tests
+version: "0.0.1"
+config-version: 2
+
+profile: integration_tests
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+
+seeds:
+  dbt_bigquery_semantic_graph_integration_tests:
+    fct_orders:
+      +column_types:
+        order_date: date

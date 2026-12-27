@@ -4,6 +4,7 @@ logs/
 .venv/
 .env
 .user.yml
-profiles.yml
+package-lock.yml
+dbt_internal_packages/
 *.pyc
 .DS_Store

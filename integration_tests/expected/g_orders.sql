@@ -13,7 +13,7 @@ NODE TABLES (
     PROPERTIES (customer_id, customer_name, segment)
 )
 EDGE TABLES (
-  __DATASET__.fct_orders AS OrdersCustomers
+  __DATASET__.fct_orders AS OrdersCustomers KEY (order_id)
     SOURCE KEY (order_id) REFERENCES Orders (order_id)
     DESTINATION KEY (customer_id) REFERENCES Customers (customer_id)
     NO PROPERTIES

@@ -1,0 +1,7 @@
+name: dbt_bigquery_semantic_graph
+version: "0.0.1"
+config-version: 2
+
+require-dbt-version: [">=2.0.0", "<3.0.0"]
+
+macro-paths: ["macros"]

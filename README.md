@@ -13,7 +13,8 @@ Declare [BigQuery Graph](https://docs.cloud.google.com/bigquery/docs/graph-overv
 | `integration_tests/expected/g_orders.sql` | Hand-written `CREATE PROPERTY GRAPH` statement. It is the reference output the package should generate. |
 | `integration_tests/scripts/verify_handwritten_ddl.sh` | Creates the graph from the reference statement and compares `GRAPH_EXPAND` results with a direct aggregation. |
 
-The reference statement and the script have not been run against BigQuery yet.
+| `macros/` | A first `property_graph` materialization for dbt v2. It covers nodes, edges and simple measures only. |
+| `integration_tests/models/`, `integration_tests/tests/` | A graph model, a view that reads it, and a test that compares `GRAPH_EXPAND` totals with a direct aggregation. |
 
 ## Goals
 
