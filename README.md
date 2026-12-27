@@ -1,9 +1,11 @@
 # dbt-bigquery-semantic-graph
 
-Declare [BigQuery Graph](https://docs.cloud.google.com/bigquery/docs/graph-overview) property graphs and
-[measures](https://docs.cloud.google.com/bigquery/docs/graph-measures) in a dbt project, and build them together with the rest of the project.
+A dbt package that lets you declare [BigQuery Graph](https://docs.cloud.google.com/bigquery/docs/graph-overview) property graphs and
+[measures](https://docs.cloud.google.com/bigquery/docs/graph-measures) in YAML and build them with the rest of your dbt project.
 
-**Status: early.** Nodes, edges and simple measures work. Descriptions, synonyms, derived measures and compile-time validation are not implemented yet. The YAML format may change.
+- A graph is a dbt model with `materialized='property_graph'`. It is built after the tables it references.
+- Nodes, edges, measures, derived measures, descriptions, synonyms and extensions are declared in YAML.
+- Definitions that BigQuery would reject, or that `GRAPH_EXPAND` cannot read, are reported by dbt before any statement is sent.
 
 ## Requirements
 
@@ -18,7 +20,7 @@ dbt v1 (dbt Core 1.x) is not supported.
 
 ## Installation
 
-There is no tagged release yet. To try the current state, add this to `packages.yml`:
+There is no tagged release yet. Add this to `packages.yml` and run `dbt deps`:
 
 ```yaml
 packages:
@@ -26,83 +28,77 @@ packages:
     revision: main
 ```
 
-## Usage
+## Quick start
 
-A graph is a model with `materialized='property_graph'`. The file has a `.sql` extension because dbt requires it, but the body is YAML, not SQL.
+Put graph models in one folder and configure the folder in `dbt_project.yml`:
 
 ```yaml
-{{ config(materialized='property_graph', static_analysis='off') }}
+models:
+  my_project:
+    graphs:
+      +materialized: property_graph
+      +static_analysis: "off"
+```
 
+`models/graphs/g_orders.sql`:
+
+```yaml
 nodes:
   - table: "{{ ref('fct_orders') }}"
     alias: Orders
-    key: [order_id]
+    key: order_id
     properties: [order_id, order_date, customer_id, amount]
     measures:
       - name: total_amount
         expr: SUM(amount)
+        description: Total order amount.
+        synonyms: [sales, revenue]
+      - name: order_count
+        expr: COUNT(DISTINCT order_id)
+      - name: avg_order_value
+        expr: SAFE_DIVIDE(AGG(total_amount), NULLIF(AGG(order_count), 0))
+
   - table: "{{ ref('dim_customers') }}"
     alias: Customers
-    key: [customer_id]
+    key: customer_id
     properties: [customer_id, customer_name, segment]
 
 edges:
-  - name: OrdersCustomers
-    from: Orders
+  - from: Orders
     to: Customers
     on: { customer_id: customer_id }
 ```
 
-- Reference tables with `ref` so that dbt builds them before the graph. Keep the quotes around `{{ ref(...) }}`.
-- `static_analysis='off'` stops dbt from reading the YAML body as SQL.
-- An edge is defined on the table of its `from` node. `on` maps a column of that table to the key column of the `to` node.
+The file has a `.sql` extension because dbt requires it for models. Its content is YAML.
 
-The model above runs this statement:
+Read the measures in any other model:
 
 ```sql
-CREATE OR REPLACE PROPERTY GRAPH `<project>`.`<dataset>`.`g_orders`
-NODE TABLES (
-  `<project>`.`<dataset>`.`fct_orders` AS Orders KEY (order_id)
-    PROPERTIES (
-      order_id, order_date, customer_id, amount,
-      MEASURE(SUM(amount)) AS total_amount
-    ),
-  `<project>`.`<dataset>`.`dim_customers` AS Customers KEY (customer_id)
-    PROPERTIES (
-      customer_id, customer_name, segment
-    )
-)
-EDGE TABLES (
-  `<project>`.`<dataset>`.`fct_orders` AS OrdersCustomers KEY (order_id)
-    SOURCE KEY (order_id) REFERENCES Orders (order_id)
-    DESTINATION KEY (customer_id) REFERENCES Customers (customer_id)
-    NO PROPERTIES
-)
-```
-
-Read measures with `GRAPH_EXPAND` and `AGG`:
-
-```sql
--- depends_on: {{ ref('g_orders') }}
 select
   Customers_segment as segment,
   AGG(Orders_total_amount) as total_amount
-from GRAPH_EXPAND("{{ target.schema }}.g_orders")
+from {{ dbt_bigquery_semantic_graph.graph_expand(ref('g_orders')) }}
 group by segment
 ```
 
+See [docs/usage.md](docs/usage.md) for every YAML key, the checks, and what was observed about `GRAPH_EXPAND` on BigQuery.
+
 ## Tests
 
-`integration_tests/` is a dbt project that builds a graph over two seed tables and checks that totals read through `GRAPH_EXPAND` equal a direct aggregation.
+`integration_tests/` is a dbt project that doubles as a working example. It builds two graphs over seed tables and checks that:
+
+- totals read through `GRAPH_EXPAND` equal a direct aggregation,
+- descriptions, synonyms and extensions are stored in BigQuery,
+- a GQL query over a graph returns the same pairs as a join,
+- each check reports the expected message for a wrong definition,
+- the generated statement equals a reference statement.
 
 ```bash
 GCP_PROJECT=<project> BQ_DATASET=<dataset> BQ_LOCATION=<location> \
   bash integration_tests/scripts/run_integration_tests.sh
 ```
 
-It uses your application default credentials and writes two tables, one view and one graph to the dataset.
-
-`integration_tests/expected/g_orders.sql` is a hand-written statement with descriptions, synonyms and a derived measure. It is the output the package should be able to generate. `integration_tests/scripts/verify_handwritten_ddl.sh` runs it with the `bq` command.
+It uses your application default credentials and writes three tables, one view and two graphs to the dataset. Set `DBT` to the dbt v2 executable if it is not called `dbt` on your machine.
 
 ## License
 

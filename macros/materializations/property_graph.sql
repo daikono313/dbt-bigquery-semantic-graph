@@ -1,23 +1,24 @@
-{#
-  property_graph materialization (BigQuery).
-
-  The model body is a YAML document, not SQL. It is parsed here and rendered
-  into a single CREATE OR REPLACE PROPERTY GRAPH statement.
-
-  First version: nodes, edges and simple measures. Descriptions, synonyms,
-  derived measures and compile-time validation are not implemented yet.
-#}
 {% materialization property_graph, adapter='bigquery' %}
   {%- set target_relation = this -%}
-  {%- set definition = fromyaml(sql) -%}
-  {%- if definition is not mapping -%}
-    {{ exceptions.raise_compiler_error("property_graph: the model body must be a YAML mapping with a `nodes` key.") }}
+  {%- set checked = dbt_bigquery_semantic_graph.check_property_graph(fromyaml(sql)) -%}
+
+  {%- for note in checked['notes'] -%}
+    {%- do log("property_graph " ~ target_relation.identifier ~ ": " ~ note, info=true) -%}
+  {%- endfor -%}
+  {%- for warning in checked['warnings'] -%}
+    {%- do exceptions.warn("property_graph " ~ target_relation.identifier ~ ": " ~ warning) -%}
+  {%- endfor -%}
+  {%- if checked['errors'] | length > 0 -%}
+    {{ exceptions.raise_compiler_error(
+      "property_graph " ~ target_relation.identifier ~ ": " ~ checked['errors'] | length ~ " problem(s) in the graph definition\n  - "
+      ~ checked['errors'] | join("\n  - ")
+    ) }}
   {%- endif -%}
 
   {{ run_hooks(pre_hooks) }}
 
   {% call statement('main') -%}
-    {{ dbt_bigquery_semantic_graph.render_property_graph(target_relation, definition) }}
+    {{ dbt_bigquery_semantic_graph.render_property_graph(target_relation, checked['graph']) }}
   {%- endcall %}
 
   {{ run_hooks(post_hooks) }}

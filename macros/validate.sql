@@ -1,0 +1,279 @@
+{% macro _allowed_measure_aggregates() %}
+  {{ return(['SUM', 'AVG', 'COUNT', 'MIN', 'MAX', 'AGG']) }}
+{% endmacro %}
+
+
+{% macro _unsupported_measure_aggregates() %}
+  {{ return([
+    'ANY_VALUE', 'APPROX_COUNT_DISTINCT', 'APPROX_QUANTILES', 'APPROX_TOP_COUNT', 'APPROX_TOP_SUM',
+    'ARRAY_AGG', 'ARRAY_CONCAT_AGG', 'BIT_AND', 'BIT_OR', 'BIT_XOR', 'CORR', 'COUNTIF', 'COVAR_POP',
+    'COVAR_SAMP', 'LOGICAL_AND', 'LOGICAL_OR', 'MAX_BY', 'MIN_BY', 'STDDEV', 'STDDEV_POP',
+    'STDDEV_SAMP', 'STRING_AGG', 'VAR_POP', 'VAR_SAMP', 'VARIANCE',
+  ]) }}
+{% endmacro %}
+
+
+{# Checks one measure expression. Returns {'errors': [...], 'references': [upper-cased measure names]}. #}
+{% macro _check_measure_expression(expression) %}
+  {%- set errors = [] -%}
+  {%- set references = [] -%}
+  {%- set tokens = dbt_bigquery_semantic_graph._expression_tokens(expression) -%}
+  {%- set count = tokens | length -%}
+  {%- set allowed = dbt_bigquery_semantic_graph._allowed_measure_aggregates() -%}
+  {%- set unsupported = dbt_bigquery_semantic_graph._unsupported_measure_aggregates() -%}
+  {%- set ns = namespace(aggregates=0, unsupported=0) -%}
+
+  {%- if 'SELECT' in tokens -%}
+    {%- do errors.append("subqueries are not allowed in a measure.") -%}
+  {%- endif -%}
+  {%- if 'OVER' in tokens -%}
+    {%- do errors.append("window functions (`OVER`) are not allowed in a measure.") -%}
+  {%- endif -%}
+  {%- if 'WHERE' in tokens -%}
+    {%- do errors.append("`WHERE` is not allowed in a measure. Use a conditional expression such as `SUM(IF(condition, value, 0))`.") -%}
+  {%- endif -%}
+
+  {%- for token in tokens -%}
+    {%- set i = loop.index0 -%}
+    {%- set next = tokens[i + 1] if i + 1 < count else '' -%}
+    {%- set second = tokens[i + 2] if i + 2 < count else '' -%}
+    {%- set third = tokens[i + 3] if i + 3 < count else '' -%}
+
+    {%- if token == 'GROUP' and next == 'BY' -%}
+      {%- do errors.append("`GROUP BY` is not allowed in a measure.") -%}
+    {%- endif -%}
+
+    {%- if next == '(' -%}
+      {%- if token in allowed -%}
+        {%- set ns.aggregates = ns.aggregates + 1 -%}
+      {%- elif token in unsupported -%}
+        {%- set ns.unsupported = ns.unsupported + 1 -%}
+        {%- do errors.append("aggregate function `" ~ token ~ "` is not allowed in a measure. BigQuery accepts SUM, AVG, COUNT, MIN, MAX and AGG.") -%}
+      {%- endif -%}
+
+      {%- if token == 'COUNT' -%}
+        {%- set literal = second in ['*', '__STR__', 'TRUE', 'FALSE', 'NULL'] or (second | replace('.', '')).isdigit() -%}
+        {%- if literal and third == ')' -%}
+          {%- do errors.append("`COUNT(*)` and `COUNT(<literal>)` are not allowed in a measure. Count a column instead, for example `COUNT(order_id)`.") -%}
+        {%- endif -%}
+      {%- endif -%}
+
+      {%- if token == 'AGG' -%}
+        {%- if second == 'DISTINCT' -%}
+          {%- do errors.append("`DISTINCT` cannot be used with `AGG()`.") -%}
+        {%- elif third != ')' -%}
+          {%- do errors.append("`AGG()` takes the name of one measure, for example `AGG(total_amount)`.") -%}
+        {%- else -%}
+          {%- do references.append(second | replace('`', '')) -%}
+        {%- endif -%}
+      {%- endif -%}
+    {%- endif -%}
+  {%- endfor -%}
+
+  {%- if ns.aggregates == 0 and ns.unsupported == 0 -%}
+    {%- do errors.append("a measure must aggregate: use SUM, AVG, COUNT, MIN or MAX over a property, or AGG over another measure.") -%}
+  {%- endif -%}
+
+  {{ return({'errors': errors, 'references': references}) }}
+{% endmacro %}
+
+
+{% macro _check_name(name, where, errors, warnings) %}
+  {%- if '`' in name -%}
+    {%- do errors.append(where ~ ": a name cannot contain a backtick.") -%}
+  {%- elif not dbt_bigquery_semantic_graph._is_simple_identifier(name) -%}
+    {%- do warnings.append(where ~ ": the name contains characters other than ASCII letters, digits and underscores. It works, but natural-language interfaces handle plain ASCII names more reliably.") -%}
+  {%- endif -%}
+{% endmacro %}
+
+
+{% macro _check_synonyms(item, where, seen, warnings) %}
+  {%- for synonym in item['synonyms'] -%}
+    {%- set key = synonym | string | lower -%}
+    {%- if key in seen -%}
+      {%- do warnings.append(where ~ ": synonym `" ~ synonym ~ "` is also used by " ~ seen[key] ~ ".") -%}
+    {%- else -%}
+      {%- do seen.update({key: where}) -%}
+    {%- endif -%}
+  {%- endfor -%}
+{% endmacro %}
+
+
+{#
+  Checks a normalized graph against the rules BigQuery enforces when the graph
+  is created or read through GRAPH_EXPAND.
+  Returns {'errors': [...], 'warnings': [...], 'notes': [...]}.
+#}
+{% macro validate_property_graph(graph) %}
+  {%- set errors = [] -%}
+  {%- set warnings = [] -%}
+  {%- set notes = [] -%}
+  {%- set element_names = {} -%}
+  {%- set property_owners = {} -%}
+  {%- set measure_owners = {} -%}
+  {%- set synonyms_seen = {} -%}
+  {%- set nodes_by_alias = {} -%}
+
+  {%- for node in graph['nodes'] -%}
+    {%- set where = "node `" ~ node['alias'] ~ "`" -%}
+    {%- do dbt_bigquery_semantic_graph._check_name(node['alias'], where, errors, warnings) -%}
+    {%- do dbt_bigquery_semantic_graph._check_synonyms(node, where, synonyms_seen, warnings) -%}
+    {%- set upper_alias = node['alias'] | upper -%}
+    {%- if upper_alias in element_names -%}
+      {%- do errors.append(where ~ ": the alias is used more than once. Node and edge names must be unique in a graph (case-insensitive).") -%}
+    {%- else -%}
+      {%- do element_names.update({upper_alias: where}) -%}
+      {%- do nodes_by_alias.update({node['alias']: node}) -%}
+    {%- endif -%}
+
+    {%- if node['key'] | length == 0 -%}
+      {%- do errors.append(where ~ ": `key` must name at least one column.") -%}
+    {%- endif -%}
+    {%- if node['measures'] | length > 0 and node['properties'] is none -%}
+      {%- do errors.append(where ~ ": a node with measures must list its `properties`. BigQuery does not accept measures together with `PROPERTIES ALL COLUMNS`.") -%}
+    {%- endif -%}
+
+    {%- set upper_key = dbt_bigquery_semantic_graph._upper_list(node['key']) -%}
+    {%- set local_names = [] -%}
+    {%- for property in (node['properties'] or []) -%}
+      {%- set property_where = where ~ ", property `" ~ property['name'] ~ "`" -%}
+      {%- set upper_name = property['name'] | upper -%}
+      {%- do dbt_bigquery_semantic_graph._check_name(property['name'], property_where, errors, warnings) -%}
+      {%- do dbt_bigquery_semantic_graph._check_synonyms(property, property_where, synonyms_seen, warnings) -%}
+      {%- if upper_name in local_names -%}
+        {%- do errors.append(property_where ~ ": the name is used more than once in this node.") -%}
+      {%- endif -%}
+      {%- do local_names.append(upper_name) -%}
+      {%- if upper_name not in property_owners -%}
+        {%- do property_owners.update({upper_name: where}) -%}
+      {%- endif -%}
+      {%- if graph['has_measures'] and property['expr'] is not none and upper_name in upper_key and (property['expr'] | string | trim | upper) != upper_name -%}
+        {%- do errors.append(property_where ~ ": a property cannot have the name of a key column and a different expression when the graph has measures. Rename the property.") -%}
+      {%- endif -%}
+    {%- endfor -%}
+  {%- endfor -%}
+
+  {%- for node in graph['nodes'] -%}
+    {%- set where = "node `" ~ node['alias'] ~ "`" -%}
+    {%- set local_measures = dbt_bigquery_semantic_graph._upper_list(node['measures'] | map(attribute='name') | list) -%}
+    {%- set dependencies = [] -%}
+    {%- for measure in node['measures'] -%}
+      {%- set measure_where = where ~ ", measure `" ~ measure['name'] ~ "`" -%}
+      {%- set upper_name = measure['name'] | upper -%}
+      {%- do dbt_bigquery_semantic_graph._check_name(measure['name'], measure_where, errors, warnings) -%}
+      {%- do dbt_bigquery_semantic_graph._check_synonyms(measure, measure_where, synonyms_seen, warnings) -%}
+
+      {%- if upper_name in measure_owners -%}
+        {%- do errors.append(measure_where ~ ": the name is already used by a measure of " ~ measure_owners[upper_name] ~ ". Measure names must be unique in a graph.") -%}
+      {%- else -%}
+        {%- do measure_owners.update({upper_name: where}) -%}
+      {%- endif -%}
+      {%- if upper_name in property_owners -%}
+        {%- do errors.append(measure_where ~ ": the name is already used by a property of " ~ property_owners[upper_name] ~ ". A measure cannot share its name with any property in the graph.") -%}
+      {%- endif -%}
+
+      {%- set checked = dbt_bigquery_semantic_graph._check_measure_expression(measure['expr']) -%}
+      {%- for message in checked['errors'] -%}
+        {%- do errors.append(measure_where ~ ": " ~ message) -%}
+      {%- endfor -%}
+      {%- for reference in checked['references'] -%}
+        {%- if reference in local_measures -%}
+          {%- do dependencies.append([upper_name, reference]) -%}
+        {%- else -%}
+          {%- set ns = namespace(owner=none) -%}
+          {%- for other in graph['nodes'] -%}
+            {%- if reference in dbt_bigquery_semantic_graph._upper_list(other['measures'] | map(attribute='name') | list) -%}
+              {%- set ns.owner = other['alias'] -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {%- if ns.owner is not none -%}
+            {%- do errors.append(measure_where ~ ": `AGG(" ~ reference | lower ~ ")` refers to a measure of node `" ~ ns.owner ~ "`. A measure can only reference measures of its own node.") -%}
+          {%- else -%}
+            {%- do errors.append(measure_where ~ ": `AGG(" ~ reference | lower ~ ")` refers to a measure that does not exist.") -%}
+          {%- endif -%}
+        {%- endif -%}
+      {%- endfor -%}
+    {%- endfor -%}
+    {%- set cycle = dbt_bigquery_semantic_graph._cycle_members(local_measures, dependencies) -%}
+    {%- if cycle | length > 0 -%}
+      {%- do errors.append(where ~ ": measures reference each other in a cycle: " ~ cycle | join(', ') | lower ~ ".") -%}
+    {%- endif -%}
+  {%- endfor -%}
+
+  {%- set many_to_one = [] -%}
+  {%- for edge in graph['edges'] -%}
+    {%- set where = "edge `" ~ edge['name'] ~ "`" -%}
+    {%- do dbt_bigquery_semantic_graph._check_name(edge['name'], where, errors, warnings) -%}
+    {%- do dbt_bigquery_semantic_graph._check_synonyms(edge, where, synonyms_seen, warnings) -%}
+    {%- set upper_name = edge['name'] | upper -%}
+    {%- if upper_name in element_names -%}
+      {%- do errors.append(where ~ ": the name is already used by " ~ element_names[upper_name] ~ ". Node and edge names must be unique in a graph (case-insensitive).") -%}
+    {%- else -%}
+      {%- do element_names.update({upper_name: where}) -%}
+    {%- endif -%}
+
+    {%- if edge['valid'] and edge['source_node'] in nodes_by_alias and edge['destination_node'] in nodes_by_alias -%}
+      {%- set source = nodes_by_alias[edge['source_node']] -%}
+      {%- set destination = nodes_by_alias[edge['destination_node']] -%}
+      {%- if edge['key'] | length == 0 -%}
+        {%- do errors.append(where ~ ": `key` must name at least one column.") -%}
+      {%- endif -%}
+
+      {%- set on_source_table = edge['table'] == source['table']
+          and dbt_bigquery_semantic_graph._upper_list(edge['key']) | sort == dbt_bigquery_semantic_graph._upper_list(source['key']) | sort
+          and dbt_bigquery_semantic_graph._upper_list(edge['source_columns']) | sort == dbt_bigquery_semantic_graph._upper_list(source['key']) | sort
+          and dbt_bigquery_semantic_graph._upper_list(edge['source_references']) | sort == dbt_bigquery_semantic_graph._upper_list(source['key']) | sort -%}
+      {%- set reaches_key = dbt_bigquery_semantic_graph._upper_list(edge['destination_references']) | sort == dbt_bigquery_semantic_graph._upper_list(destination['key']) | sort -%}
+
+      {%- if graph['graph_expand_checks'] -%}
+        {%- if on_source_table and reaches_key -%}
+          {%- do many_to_one.append([edge['source_node'], edge['destination_node']]) -%}
+        {%- elif edge['kind'] == 'reference' -%}
+          {%- do errors.append(where ~ ": `on` must map to the key of node `" ~ destination['alias'] ~ "` (" ~ destination['key'] | join(', ') ~ "), but maps to (" ~ edge['destination_references'] | join(', ') ~ "). GRAPH_EXPAND ignores an edge that does not reach the key of its target.") -%}
+        {%- else -%}
+          {%- do warnings.append(where ~ ": GRAPH_EXPAND ignores this edge, because it is not a many-to-one edge defined on the table of its source node. It is still available to GQL queries.") -%}
+        {%- endif -%}
+      {%- endif -%}
+    {%- endif -%}
+  {%- endfor -%}
+
+  {%- if graph['graph_expand_checks'] -%}
+    {%- set aliases = nodes_by_alias.keys() | list -%}
+    {%- set cycle = dbt_bigquery_semantic_graph._cycle_members(aliases, many_to_one) -%}
+    {%- if cycle | length > 0 -%}
+      {%- do errors.append("graph: the edges form a cycle through " ~ cycle | join(', ') ~ ". GRAPH_EXPAND needs an acyclic graph. If this graph is only read with GQL, set `graph_expand_checks: false`.") -%}
+    {%- else -%}
+      {%- set roots = [] -%}
+      {%- for alias in aliases -%}
+        {%- set ns = namespace(incoming=false) -%}
+        {%- for pair in many_to_one -%}
+          {%- if pair[1] == alias -%}{%- set ns.incoming = true -%}{%- endif -%}
+        {%- endfor -%}
+        {%- if not ns.incoming -%}
+          {%- do roots.append(alias) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {%- if roots | length > 1 -%}
+        {%- do notes.append("GRAPH_EXPAND needs `start_node`, because the graph has more than one root node: " ~ roots | join(', ') ~ ".") -%}
+      {%- endif -%}
+    {%- endif -%}
+  {%- endif -%}
+
+  {{ return({'errors': errors, 'warnings': warnings, 'notes': notes}) }}
+{% endmacro %}
+
+
+{# Normalizes and validates a parsed YAML body in one call. #}
+{% macro check_property_graph(definition) %}
+  {%- set normalized = dbt_bigquery_semantic_graph.normalize_property_graph(definition) -%}
+  {%- if normalized['errors'] | length > 0 -%}
+    {{ return({'graph': normalized['graph'], 'errors': normalized['errors'], 'warnings': [], 'notes': []}) }}
+  {%- endif -%}
+  {%- set validated = dbt_bigquery_semantic_graph.validate_property_graph(normalized['graph']) -%}
+  {{ return({
+    'graph': normalized['graph'],
+    'errors': validated['errors'],
+    'warnings': validated['warnings'],
+    'notes': validated['notes'],
+  }) }}
+{% endmacro %}

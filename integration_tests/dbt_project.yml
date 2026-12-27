@@ -8,9 +8,22 @@ profile: integration_tests
 
 model-paths: ["models"]
 seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+
+models:
+  dbt_bigquery_semantic_graph_integration_tests:
+    graphs:
+      +materialized: property_graph
+      +static_analysis: "off"
+    marts:
+      +materialized: view
 
 seeds:
   dbt_bigquery_semantic_graph_integration_tests:
     fct_orders:
       +column_types:
         order_date: date
+    referrals:
+      +column_types:
+        referred_on: date
