@@ -1,0 +1,6 @@
+customer_id,customer_name,segment
+1,Aster Trading,enterprise
+2,Birch Labs,enterprise
+3,Cedar Works,smb
+4,Dahlia Studio,smb
+5,Elm Partners,startup
