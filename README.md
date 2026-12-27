@@ -1,4 +1,4 @@
-# dbt-bigquery-graph
+# dbt-bigquery-semantic-graph
 
 Declare [BigQuery Graph](https://docs.cloud.google.com/bigquery/docs/graph-overview) property graphs and
 [measures](https://docs.cloud.google.com/bigquery/docs/graph-measures) in a dbt project, and build them together with the rest of the project.
