@@ -209,6 +209,43 @@ nodes:
   {%- endset -%}
   {%- do cases.append({'name': 'duplicate_synonym_names_the_later_item', 'yaml': yaml, 'expect': 'warning', 'contains': 'node `Customers`, property `segment`: synonym `sales` is also used by node `Orders`, measure `total`'}) -%}
 
+  {%- set yaml -%}
+nodes:
+  - {table: t_customers, alias: Customers, key: customer_id, properties: [customer_id], measures: [{name: since, expr: "COUNT(customer_id)"}]}
+edges:
+  - {name: Referred, table: t_referrals, key: [a, b], source: {node: Customers, on: {a: customer_id}}, destination: {node: Customers, on: {b: customer_id}}, properties: [since, since]}
+graph_expand_checks: false
+  {%- endset -%}
+  {%- do cases.append({'name': 'edge_property_listed_twice', 'yaml': yaml, 'expect': 'error', 'contains': 'edge `Referred`, property `since`: the name is used more than once in this edge'}) -%}
+  {%- do cases.append({'name': 'measure_named_like_edge_property', 'yaml': yaml, 'expect': 'error', 'contains': 'measure `since`: the name is already used by a property of edge `Referred`'}) -%}
+
+  {%- set yaml -%}
+nodes:
+  - {table: t_orders, alias: Orders, key: order_id, properties: [{name: order_id, expr: "`order_id`"}, amount], measures: [{name: total, expr: "SUM(amount)"}]}
+  {%- endset -%}
+  {%- do cases.append({'name': 'key_column_property_with_backticks_is_allowed', 'yaml': yaml, 'expect': 'clean', 'contains': ''}) -%}
+
+  {%- set yaml -%}
+nodes:
+  - {table: t_years, alias: 2024, key: id}
+  - {table: t_b, alias: B, key: id}
+edges:
+  - {from: 2024, to: B, on: {b_id: id}}
+  {%- endset -%}
+  {%- do cases.append({'name': 'numeric_alias_can_be_referenced', 'yaml': yaml, 'expect': 'ok', 'contains': ''}) -%}
+
+  {%- set yaml -%}
+nodes:
+  - {table: t_orders, alias: Orders, key: "order`id"}
+  {%- endset -%}
+  {%- do cases.append({'name': 'backtick_in_key_column', 'yaml': yaml, 'expect': 'error', 'contains': 'cannot contain a backtick'}) -%}
+
+  {%- set yaml -%}
+nodes:
+  - {table: t_orders, alias: Orders, key: order_id, properties_except: {a: b}}
+  {%- endset -%}
+  {%- do cases.append({'name': 'properties_except_is_a_mapping', 'yaml': yaml, 'expect': 'error', 'contains': '`properties_except` must be a list'}) -%}
+
   {%- do cases.append({'name': 'body_is_not_a_mapping', 'yaml': '- just\n- a list', 'expect': 'error', 'contains': 'must be a YAML mapping'}) -%}
   {%- do cases.append({'name': 'no_nodes', 'yaml': 'nodes: []', 'expect': 'error', 'contains': 'at least one node'}) -%}
 

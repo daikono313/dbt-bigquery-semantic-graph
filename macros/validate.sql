@@ -149,6 +149,37 @@
 {% endmacro %}
 
 
+{% macro _check_columns(names, where, what, errors) %}
+  {%- for name in names -%}
+    {%- if '`' in name | string -%}
+      {%- do errors.append(where ~ ": " ~ what ~ " column `" ~ name | replace('`', "'") ~ "` cannot contain a backtick.") -%}
+    {%- endif -%}
+  {%- endfor -%}
+{% endmacro %}
+
+
+{% macro _check_properties(element, where, kind, upper_key, has_measures, property_owners, errors, warnings) %}
+  {%- set local_names = [] -%}
+  {%- for property in element['properties'] -%}
+    {%- set property_where = where ~ ", property `" ~ property['name'] ~ "`" -%}
+    {%- set upper_name = property['name'] | upper -%}
+    {%- do dbt_bigquery_semantic_graph._check_name(property['name'], property_where, errors, warnings) -%}
+    {%- if upper_name in local_names -%}
+      {%- do errors.append(property_where ~ ": the name is used more than once in this " ~ kind ~ ".") -%}
+    {%- endif -%}
+    {%- do local_names.append(upper_name) -%}
+    {%- if upper_name not in property_owners -%}
+      {%- do property_owners.update({upper_name: where}) -%}
+    {%- endif -%}
+    {%- if has_measures and property['expr'] is not none and upper_name in upper_key
+        and (property['expr'] | string | trim | replace('`', '') | upper) != upper_name -%}
+      {%- do errors.append(property_where ~ ": a property cannot have the name of a key column and a different expression when the graph has measures. Rename the property.") -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {%- do dbt_bigquery_semantic_graph._check_columns(element['except'], where, '`properties_except`', errors) -%}
+{% endmacro %}
+
+
 {% macro _check_synonyms(item, where, seen, warnings) %}
   {%- for synonym in item['synonyms'] -%}
     {%- set key = synonym | string | lower -%}
@@ -192,23 +223,16 @@
       {%- do errors.append(where ~ ": a node with measures must list its `properties`. BigQuery does not accept measures together with all columns.") -%}
     {%- endif -%}
 
-    {%- set upper_key = dbt_bigquery_semantic_graph._upper_list(node['key']) -%}
-    {%- set local_names = [] -%}
-    {%- for property in node['properties'] -%}
-      {%- set property_where = where ~ ", property `" ~ property['name'] ~ "`" -%}
-      {%- set upper_name = property['name'] | upper -%}
-      {%- do dbt_bigquery_semantic_graph._check_name(property['name'], property_where, errors, warnings) -%}
-      {%- if upper_name in local_names -%}
-        {%- do errors.append(property_where ~ ": the name is used more than once in this node.") -%}
-      {%- endif -%}
-      {%- do local_names.append(upper_name) -%}
-      {%- if upper_name not in property_owners -%}
-        {%- do property_owners.update({upper_name: where}) -%}
-      {%- endif -%}
-      {%- if graph['has_measures'] and property['expr'] is not none and upper_name in upper_key and (property['expr'] | string | trim | upper) != upper_name -%}
-        {%- do errors.append(property_where ~ ": a property cannot have the name of a key column and a different expression when the graph has measures. Rename the property.") -%}
-      {%- endif -%}
-    {%- endfor -%}
+    {%- do dbt_bigquery_semantic_graph._check_columns(node['key'], where, '`key`', errors) -%}
+    {%- do dbt_bigquery_semantic_graph._check_properties(node, where, 'node', dbt_bigquery_semantic_graph._upper_list(node['key']), graph['has_measures'], property_owners, errors, warnings) -%}
+  {%- endfor -%}
+
+  {%- for edge in graph['edges'] -%}
+    {%- if edge['valid'] -%}
+      {%- set where = "edge `" ~ edge['name'] ~ "`" -%}
+      {%- do dbt_bigquery_semantic_graph._check_properties(edge, where, 'edge', [], false, property_owners, errors, warnings) -%}
+      {%- do dbt_bigquery_semantic_graph._check_columns(edge['key'] + edge['source_columns'] + edge['source_references'] + edge['destination_columns'] + edge['destination_references'], where, 'a key or `on`', errors) -%}
+    {%- endif -%}
   {%- endfor -%}
 
   {%- for node in nodes -%}
@@ -336,7 +360,11 @@
     {%- endfor -%}
   {%- endfor -%}
   {%- for edge in graph['edges'] -%}
-    {%- do dbt_bigquery_semantic_graph._check_synonyms(edge, "edge `" ~ edge['name'] ~ "`", synonyms_seen, warnings) -%}
+    {%- set where = "edge `" ~ edge['name'] ~ "`" -%}
+    {%- do dbt_bigquery_semantic_graph._check_synonyms(edge, where, synonyms_seen, warnings) -%}
+    {%- for property in edge.get('properties', []) -%}
+      {%- do dbt_bigquery_semantic_graph._check_synonyms(property, where ~ ", property `" ~ property['name'] ~ "`", synonyms_seen, warnings) -%}
+    {%- endfor -%}
   {%- endfor -%}
 
   {{ return({'errors': errors, 'warnings': warnings, 'notes': notes}) }}

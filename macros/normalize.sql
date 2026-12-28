@@ -59,6 +59,10 @@
     {%- if raw_properties is not none and raw_properties != 'all' -%}
       {%- do errors.append(where ~ ": use either `properties` or `properties_except`, not both.") -%}
     {%- endif -%}
+    {%- if raw_except is mapping -%}
+      {%- do errors.append(where ~ ": `properties_except` must be a list of column names.") -%}
+      {%- set raw_except = [] -%}
+    {%- endif -%}
     {%- do selection.update({'all_columns': true, 'except': dbt_bigquery_semantic_graph._as_list(raw_except)}) -%}
   {%- elif raw_properties == 'all' or (raw_properties is none and default_all) -%}
     {%- do selection.update({'all_columns': true}) -%}
@@ -137,7 +141,7 @@
   {%- endfor -%}
   {%- do node.update({
     'complete': ns.complete,
-    'table': raw.get('table'),
+    'table': dbt_bigquery_semantic_graph._table_name(raw.get('table')),
     'alias': raw.get('alias') | string,
     'key': dbt_bigquery_semantic_graph._as_list(raw.get('key')),
     'labels': dbt_bigquery_semantic_graph._normalize_labels(raw, where, errors),
@@ -172,13 +176,13 @@
       {%- endif -%}
     {%- endfor -%}
     {%- for endpoint in ['from', 'to'] -%}
-      {%- if raw.get(endpoint) is not none and raw[endpoint] not in nodes_by_alias -%}
+      {%- if raw.get(endpoint) is not none and raw[endpoint] | string not in nodes_by_alias -%}
         {%- do errors.append(where ~ ": `" ~ endpoint ~ ": " ~ raw[endpoint] ~ "` is not the alias of a node. Nodes: " ~ nodes_by_alias.keys() | join(', ') ~ ".") -%}
         {%- set ns.ok = false -%}
       {%- endif -%}
     {%- endfor -%}
     {%- if ns.ok -%}
-      {%- set source = nodes_by_alias[raw['from']] -%}
+      {%- set source = nodes_by_alias[raw['from'] | string] -%}
       {%- set destination = dbt_bigquery_semantic_graph._normalize_column_map(raw['on'], where, errors) -%}
       {%- do edge.update({
         'valid': true,
@@ -188,7 +192,7 @@
         'source_node': source['alias'],
         'source_columns': source['key'],
         'source_references': source['key'],
-        'destination_node': raw['to'],
+        'destination_node': raw['to'] | string,
         'destination_columns': destination['columns'],
         'destination_references': destination['references'],
         'labels': dbt_bigquery_semantic_graph._normalize_labels(raw, where, errors),
@@ -213,7 +217,7 @@
         {%- if raw_endpoint is not mapping or raw_endpoint.get('node') is none or raw_endpoint.get('on') is none -%}
           {%- do errors.append(where ~ ": `" ~ endpoint ~ "` must be a mapping with `node` and `on`.") -%}
           {%- set ns.ok = false -%}
-        {%- elif raw_endpoint['node'] not in nodes_by_alias -%}
+        {%- elif raw_endpoint['node'] | string not in nodes_by_alias -%}
           {%- do errors.append(where ~ ": `" ~ endpoint ~ ".node: " ~ raw_endpoint['node'] ~ "` is not the alias of a node. Nodes: " ~ nodes_by_alias.keys() | join(', ') ~ ".") -%}
           {%- set ns.ok = false -%}
         {%- else -%}
@@ -226,12 +230,12 @@
       {%- do edge.update({
         'valid': true,
         'kind': 'table',
-        'table': raw['table'],
+        'table': dbt_bigquery_semantic_graph._table_name(raw['table']),
         'key': dbt_bigquery_semantic_graph._as_list(raw['key']),
-        'source_node': raw['source']['node'],
+        'source_node': raw['source']['node'] | string,
         'source_columns': endpoints['source']['columns'],
         'source_references': endpoints['source']['references'],
-        'destination_node': raw['destination']['node'],
+        'destination_node': raw['destination']['node'] | string,
         'destination_columns': endpoints['destination']['columns'],
         'destination_references': endpoints['destination']['references'],
         'labels': dbt_bigquery_semantic_graph._normalize_labels(raw, where, errors),

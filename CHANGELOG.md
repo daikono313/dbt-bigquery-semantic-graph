@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2
+
+- Check the properties of edges on their own table: duplicate names, and a measure named like an edge property.
+- A key column listed as a property with backticks around its expression is no longer rejected.
+- `--empty` builds the graph on the tables themselves instead of failing on a zero-row subquery.
+- An edge can reference a node whose alias YAML reads as a number.
+- Reject a backtick in key, `on` and `properties_except` column names and in `drop_property_graph` arguments, and a mapping given as `properties_except`.
+
 ## 0.2.1
 
 - Quote every name in the generated statement. A reserved word such as `Order` or `group` used as a node, edge, property, measure, label or key column name no longer causes a syntax error in BigQuery.

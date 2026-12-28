@@ -128,3 +128,15 @@
   {%- endfor -%}
   {{ return((ns.out | upper).split()) }}
 {% endmacro %}
+
+
+{# With --empty, ref() renders a zero-row subquery. A graph needs the table itself. #}
+{% macro _table_name(value) %}
+  {%- set text = value | string | trim -%}
+  {%- set prefix = '(select * from ' -%}
+  {%- set suffix = ' where false limit 0)' -%}
+  {%- if text.startswith(prefix) and text.endswith(suffix) -%}
+    {{ return(text[prefix | length:(text | length) - (suffix | length)]) }}
+  {%- endif -%}
+  {{ return(value) }}
+{% endmacro %}
