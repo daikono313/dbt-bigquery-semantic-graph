@@ -12,7 +12,8 @@ models:
       +static_analysis: "off"
 ```
 
-- `static_analysis: "off"` stops dbt from reading the YAML as SQL.
+- `static_analysis: "off"` stops dbt from reading the YAML as SQL. Models that read the graph do not need it.
+- `target/compiled` holds the YAML. The executed statement is written to `target/run` when the model is built.
 - Each run executes `CREATE OR REPLACE PROPERTY GRAPH`. `IF NOT EXISTS` is not offered, because it would keep an old graph after the definition changes.
 
 ## YAML reference
@@ -95,9 +96,15 @@ For star and snowflake schemas. The edge lives on the table of the `from` node.
 
 ```yaml
 edges:
-  - from: Orders
-    to: Customers
-    on: { customer_id: customer_id }
+  - from: Sales
+    to: Dates
+    on: { sales_date: date_key }
+  - from: Sales
+    to: Products
+    on: { product_id: product_id }
+  - from: Products
+    to: Brands
+    on: { brand_id: brand_id }
 ```
 
 For a many-to-many relationship that `GRAPH_EXPAND` should follow, make the bridge table a node with two such edges.
@@ -156,7 +163,7 @@ Allowed on nodes, edges, properties and measures, in any language. Natural-langu
 
 Run when the model is built, before the statement is sent. All problems are reported together.
 
-To also run them at `dbt compile`, without a connection, wrap the body:
+To also run them at `dbt compile`, without a connection, wrap the body. Warnings and notes are shown there too.
 
 ```yaml
 {% call dbt_bigquery_semantic_graph.validated() %}
@@ -183,6 +190,7 @@ nodes:
 
 **Warnings** (the model is still built)
 
+- A measure that uses a name that is not a property of its node. BigQuery rejects it.
 - A synonym used by more than one item.
 - A name with characters other than ASCII letters, digits and underscores.
 - An edge on its own table in a graph with `graph_expand_checks`.
@@ -193,7 +201,7 @@ nodes:
 
 **Not checked**
 
-- Whether columns exist, whether keys are unique, and whether a measure only uses properties.
+- Whether columns exist and whether keys are unique.
 
 ## Reading a graph
 

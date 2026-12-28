@@ -101,7 +101,7 @@
     {%- elif c == "'" or c == '"' -%}
       {%- set ns.quote = c -%}
       {%- set ns.out = ns.out ~ ' __STR__ ' -%}
-    {%- elif c in '(),*+-/=<>' -%}
+    {%- elif c in '(),*+-/=<>!|%[];:&^~' -%}
       {%- set ns.out = ns.out ~ ' ' ~ c ~ ' ' -%}
     {%- else -%}
       {%- set ns.out = ns.out ~ c -%}

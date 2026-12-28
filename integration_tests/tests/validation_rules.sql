@@ -2,9 +2,10 @@
 {%- set failures = [] -%}
 {%- for case in validation_cases() -%}
   {%- set checked = dbt_bigquery_semantic_graph.check_property_graph(fromyaml(case['yaml'])) -%}
-  {%- if case['expect'] == 'ok' -%}
-    {%- if checked['errors'] | length > 0 -%}
-      {%- do failures.append([case['name'], 'expected no error, got: ' ~ checked['errors'] | join(' | ')]) -%}
+  {%- if case['expect'] in ['ok', 'clean'] -%}
+    {%- set unexpected = checked['errors'] + (checked['warnings'] if case['expect'] == 'clean' else []) -%}
+    {%- if unexpected | length > 0 -%}
+      {%- do failures.append([case['name'], 'expected nothing, got: ' ~ unexpected | join(' | ')]) -%}
     {%- endif -%}
   {%- else -%}
     {%- set messages = checked[case['expect'] ~ 's'] -%}

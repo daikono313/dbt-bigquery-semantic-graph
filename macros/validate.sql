@@ -13,9 +13,26 @@
 {% endmacro %}
 
 
+{% macro _expression_keywords() %}
+  {{ return([
+    'ALL', 'AND', 'ANY', 'ARRAY', 'AS', 'ASC', 'AT', 'BETWEEN', 'BY', 'CASE', 'CAST', 'COLLATE', 'CURRENT',
+    'DESC', 'DISTINCT', 'ELSE', 'END', 'ESCAPE', 'EXISTS', 'EXTRACT', 'FALSE', 'FROM', 'GROUP', 'IF', 'IGNORE',
+    'IN', 'INTERVAL', 'IS', 'LIKE', 'NOT', 'NULL', 'NULLS', 'OR', 'ORDER', 'OVER', 'RESPECT', 'SELECT', 'SOME',
+    'STRUCT', 'THEN', 'TO', 'TRUE', 'UNNEST', 'WHEN', 'WHERE', 'ZONE',
+    'YEAR', 'ISOYEAR', 'QUARTER', 'MONTH', 'WEEK', 'ISOWEEK', 'DAY', 'DAYOFWEEK', 'DAYOFYEAR', 'HOUR', 'MINUTE',
+    'SECOND', 'MILLISECOND', 'MICROSECOND', 'SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY',
+    'SATURDAY', 'DATE', 'TIME', 'DATETIME', 'TIMESTAMP',
+    'INT64', 'INT', 'INTEGER', 'FLOAT64', 'NUMERIC', 'BIGNUMERIC', 'DECIMAL', 'BIGDECIMAL', 'STRING', 'BYTES',
+    'BOOL', 'BOOLEAN', 'JSON', 'GEOGRAPHY',
+  ]) }}
+{% endmacro %}
+
+
 {% macro _check_measure_expression(expression) %}
   {%- set errors = [] -%}
   {%- set references = [] -%}
+  {%- set columns = [] -%}
+  {%- set keywords = dbt_bigquery_semantic_graph._expression_keywords() -%}
   {%- set tokens = dbt_bigquery_semantic_graph._expression_tokens(expression) -%}
   {%- set count = tokens | length -%}
   {%- set allowed = dbt_bigquery_semantic_graph._allowed_measure_aggregates() -%}
@@ -37,6 +54,15 @@
     {%- set next = tokens[i + 1] if i + 1 < count else '' -%}
     {%- set second = tokens[i + 2] if i + 2 < count else '' -%}
     {%- set third = tokens[i + 3] if i + 3 < count else '' -%}
+
+    {%- set previous = tokens[i - 1] if i > 0 else '' -%}
+    {%- set base = (token | replace('`', '')).split('.')[0] -%}
+    {%- set is_name = base | length > 0 and base[0] in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ_' and token != '__STR__' -%}
+    {%- set is_measure_reference = previous == '(' and i > 1 and tokens[i - 2] == 'AGG' -%}
+    {%- set is_literal_prefix = next == '__STR__' and token in ['R', 'B', 'RB', 'BR'] -%}
+    {%- if is_name and next != '(' and base not in keywords and base != 'SAFE' and not is_measure_reference and not is_literal_prefix and base not in columns -%}
+      {%- do columns.append(base) -%}
+    {%- endif -%}
 
     {%- if token == 'GROUP' and next == 'BY' -%}
       {%- do errors.append("`GROUP BY` is not allowed in a measure.") -%}
@@ -73,7 +99,7 @@
     {%- do errors.append("a measure must aggregate: use SUM, AVG, COUNT, MIN or MAX over a property, or AGG over another measure.") -%}
   {%- endif -%}
 
-  {{ return({'errors': errors, 'references': references}) }}
+  {{ return({'errors': errors, 'references': references, 'columns': columns}) }}
 {% endmacro %}
 
 
@@ -145,8 +171,9 @@
   {%- set synonyms_seen = {} -%}
   {%- set nodes_by_alias = {} -%}
   {%- set label_owners = {} -%}
+  {%- set nodes = graph['nodes'] | selectattr('complete') | list -%}
 
-  {%- for node in graph['nodes'] -%}
+  {%- for node in nodes -%}
     {%- set where = "node `" ~ node['alias'] ~ "`" -%}
     {%- do dbt_bigquery_semantic_graph._check_name(node['alias'], where, errors, warnings) -%}
     {%- do dbt_bigquery_semantic_graph._check_synonyms(node, where, synonyms_seen, warnings) -%}
@@ -186,8 +213,9 @@
     {%- endfor -%}
   {%- endfor -%}
 
-  {%- for node in graph['nodes'] -%}
+  {%- for node in nodes -%}
     {%- set where = "node `" ~ node['alias'] ~ "`" -%}
+    {%- set local_properties = dbt_bigquery_semantic_graph._upper_list(node['properties'] | map(attribute='name') | list) -%}
     {%- set local_measures = dbt_bigquery_semantic_graph._upper_list(node['measures'] | map(attribute='name') | list) -%}
     {%- set dependencies = [] -%}
     {%- for measure in node['measures'] -%}
@@ -209,12 +237,19 @@
       {%- for message in checked['errors'] -%}
         {%- do errors.append(measure_where ~ ": " ~ message) -%}
       {%- endfor -%}
+      {%- if not node['all_columns'] -%}
+        {%- for column in checked['columns'] -%}
+          {%- if column not in local_properties and column not in local_measures -%}
+            {%- do warnings.append(measure_where ~ ": `" ~ column | lower ~ "` is not a property of " ~ where ~ ". A measure can only use properties, so add the column to `properties`.") -%}
+          {%- endif -%}
+        {%- endfor -%}
+      {%- endif -%}
       {%- for reference in checked['references'] -%}
         {%- if reference in local_measures -%}
           {%- do dependencies.append([upper_name, reference]) -%}
         {%- else -%}
           {%- set ns = namespace(owner=none) -%}
-          {%- for other in graph['nodes'] -%}
+          {%- for other in nodes -%}
             {%- if reference in dbt_bigquery_semantic_graph._upper_list(other['measures'] | map(attribute='name') | list) -%}
               {%- set ns.owner = other['alias'] -%}
             {%- endif -%}
@@ -299,13 +334,10 @@
 
 {% macro check_property_graph(definition) %}
   {%- set normalized = dbt_bigquery_semantic_graph.normalize_property_graph(definition) -%}
-  {%- if normalized['errors'] | length > 0 -%}
-    {{ return({'graph': normalized['graph'], 'errors': normalized['errors'], 'warnings': [], 'notes': []}) }}
-  {%- endif -%}
   {%- set validated = dbt_bigquery_semantic_graph.validate_property_graph(normalized['graph']) -%}
   {{ return({
     'graph': normalized['graph'],
-    'errors': validated['errors'],
+    'errors': normalized['errors'] + validated['errors'],
     'warnings': validated['warnings'],
     'notes': validated['notes'],
   }) }}

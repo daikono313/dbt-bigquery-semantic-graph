@@ -5,7 +5,7 @@ Declare [BigQuery Graph](https://docs.cloud.google.com/bigquery/docs/graph-overv
 - A graph is a dbt model. It is built after the tables it references.
 - Wrong definitions are reported by dbt before anything is sent to BigQuery.
 
-Requires dbt v2 (`>=2.0.20, <3.0.0`, tested with 2.0.20) and BigQuery. dbt v1 is not supported.
+Requires dbt v2 (`>=2.0.20, <3.0.0`, tested with 2.0.21) and BigQuery. dbt v1 is not supported.
 
 ## Install
 
@@ -14,7 +14,7 @@ Requires dbt v2 (`>=2.0.20, <3.0.0`, tested with 2.0.20) and BigQuery. dbt v1 is
 ```yaml
 packages:
   - git: "https://github.com/daikono313/dbt-bigquery-semantic-graph.git"
-    revision: v0.1.0
+    revision: v0.1.1
 ```
 
 ## Use

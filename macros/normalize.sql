@@ -128,12 +128,15 @@
   {%- set where = "node `" ~ raw.get('alias', index) ~ "`" -%}
   {%- do dbt_bigquery_semantic_graph._check_keys(raw, ['table', 'alias', 'key', 'labels', 'description', 'synonyms', 'extensions', 'properties', 'properties_except', 'measures'], where, errors) -%}
   {%- set node = dbt_bigquery_semantic_graph._normalize_metadata(raw, where, errors) -%}
+  {%- set ns = namespace(complete=true) -%}
   {%- for required in ['table', 'alias', 'key'] -%}
     {%- if raw.get(required) is none -%}
       {%- do errors.append(where ~ ": `" ~ required ~ "` is required.") -%}
+      {%- set ns.complete = false -%}
     {%- endif -%}
   {%- endfor -%}
   {%- do node.update({
+    'complete': ns.complete,
     'table': raw.get('table'),
     'alias': raw.get('alias') | string,
     'key': dbt_bigquery_semantic_graph._as_list(raw.get('key')),

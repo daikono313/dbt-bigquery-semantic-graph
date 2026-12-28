@@ -1,4 +1,4 @@
-{# expect: ok, error, warning or note. contains: text the message must include. #}
+{# expect: ok (no error), clean (no error, no warning), error, warning or note. contains: text the message must include. #}
 {% macro validation_cases() %}
   {%- set cases = [] -%}
 
@@ -11,9 +11,11 @@ edges:
   {%- endset -%}
 
   {%- set measure_cases = [
-    ['valid_sum', '{name: total, expr: "SUM(amount)"}', 'ok', ''],
-    ['valid_keyword_inside_string', '{name: total, expr: "SUM(IF(segment = \'over where select\', amount, 0))"}', 'ok', ''],
-    ['valid_derived', '{name: total, expr: "SUM(amount)"}, {name: n, expr: "COUNT(DISTINCT order_id)"}, {name: avg_amount, expr: "SAFE_DIVIDE(AGG(total), NULLIF(AGG(n), 0))"}', 'ok', ''],
+    ['valid_sum', '{name: total, expr: "SUM(amount)"}', 'clean', ''],
+    ['valid_keyword_inside_string', '{name: total, expr: "SUM(IF(CAST(customer_id AS STRING) = \'over where select\', amount, 0))"}', 'clean', ''],
+    ['valid_expression_with_keywords', '{name: total, expr: "SUM(CASE WHEN amount IS NOT NULL AND customer_id IN (1, 2) THEN SAFE_CAST(amount AS FLOAT64) * 1.5 ELSE 0 END)"}', 'clean', ''],
+    ['column_not_in_properties', '{name: total, expr: "SUM(quantity * amount)"}', 'warning', '`quantity` is not a property of node `Orders`'],
+    ['valid_derived', '{name: total, expr: "SUM(amount)"}, {name: n, expr: "COUNT(DISTINCT order_id)"}, {name: avg_amount, expr: "SAFE_DIVIDE(AGG(total), NULLIF(AGG(n), 0))"}', 'clean', ''],
     ['count_star', '{name: n, expr: "COUNT(*)"}', 'error', 'COUNT(*)'],
     ['count_literal', '{name: n, expr: "COUNT(1)"}', 'error', 'COUNT(<literal>)'],
     ['unsupported_aggregate', '{name: n, expr: "COUNTIF(amount > 0)"}', 'error', 'COUNTIF'],
@@ -187,6 +189,17 @@ nodes:
   - {table: t_orders, alias: Orders, key: order_id, properties_except: [note], measures: [{name: total, expr: "SUM(amount)"}]}
   {%- endset -%}
   {%- do cases.append({'name': 'measures_with_properties_except', 'yaml': yaml, 'expect': 'error', 'contains': 'must list its `properties`'}) -%}
+
+  {%- set yaml -%}
+nodes:
+  - {table: t_orders, alias: Orders, key: order_id, descripton: typo, properties: [order_id, amount], measures: [{name: n, expr: "COUNT(*)"}, {name: half, expr: "AGG(total_sales) / 2"}]}
+edges:
+  - {from: Orders, to: Shop, on: {shop_id: shop_id}}
+  {%- endset -%}
+  {%- do cases.append({'name': 'all_problems_at_once_unknown_key', 'yaml': yaml, 'expect': 'error', 'contains': 'unknown key `descripton`'}) -%}
+  {%- do cases.append({'name': 'all_problems_at_once_edge', 'yaml': yaml, 'expect': 'error', 'contains': '`to: Shop` is not the alias of a node'}) -%}
+  {%- do cases.append({'name': 'all_problems_at_once_count_star', 'yaml': yaml, 'expect': 'error', 'contains': 'COUNT(*)'}) -%}
+  {%- do cases.append({'name': 'all_problems_at_once_agg', 'yaml': yaml, 'expect': 'error', 'contains': '`AGG(total_sales)` refers to a measure that does not exist'}) -%}
 
   {%- do cases.append({'name': 'body_is_not_a_mapping', 'yaml': '- just\n- a list', 'expect': 'error', 'contains': 'must be a YAML mapping'}) -%}
   {%- do cases.append({'name': 'no_nodes', 'yaml': 'nodes: []', 'expect': 'error', 'contains': 'at least one node'}) -%}

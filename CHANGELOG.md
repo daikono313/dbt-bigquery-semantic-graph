@@ -1,0 +1,13 @@
+# Changelog
+
+## 0.1.1
+
+- Report structural problems and measure problems in one pass. Previously a structural problem hid the measure problems until the next run.
+- Warn when a measure uses a name that is not a property of its node.
+- `validated()` shows warnings and notes at compile time, not only errors.
+- The integration test script accepts any dbt version in `>=2.0.20,<3.0.0`.
+- Docs: where the executed statement is written, a star schema example, and that readers of a graph need no `static_analysis` setting.
+
+## 0.1.0
+
+- First release: `property_graph` materialization, definition checks, `validated()`, `graph_expand()`, `show_graph_expand_schema`.
