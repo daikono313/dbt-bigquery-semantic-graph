@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Docs: filter periods on the partition column, and say so in the descriptions.
+
 ## 0.2.3
 
 - Docs: declare primary keys on node tables so that `GRAPH_EXPAND` skips unused joins.

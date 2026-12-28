@@ -304,6 +304,21 @@ ALTER TABLE {{ this }} ADD PRIMARY KEY (customer_id) NOT ENFORCED
 
 BigQuery does not check the key, and a key that is not unique can give wrong results. Test it with `unique` and `not_null`.
 
+### Filter periods on the partition column
+
+A filter on the property of a partition column prunes partitions through `GRAPH_EXPAND`. A filter on a derived property, such as a year-month string, reads every partition.
+
+Agents choose columns by their descriptions, so say which one to filter on:
+
+```yaml
+properties:
+  - name: order_date
+    description: Date of the order. Filter periods on this column.
+  - name: order_month
+    expr: FORMAT_DATE('%Y-%m', order_date)
+    description: For grouping and display. Do not filter periods on it.
+```
+
 ## Not supported
 
 - Different properties per label of one element.
