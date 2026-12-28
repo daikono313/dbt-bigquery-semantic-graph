@@ -176,7 +176,6 @@
   {%- for node in nodes -%}
     {%- set where = "node `" ~ node['alias'] ~ "`" -%}
     {%- do dbt_bigquery_semantic_graph._check_name(node['alias'], where, errors, warnings) -%}
-    {%- do dbt_bigquery_semantic_graph._check_synonyms(node, where, synonyms_seen, warnings) -%}
     {%- set upper_alias = node['alias'] | upper -%}
     {%- if upper_alias in element_names -%}
       {%- do errors.append(where ~ ": the alias is used more than once. Node and edge names must be unique in a graph (case-insensitive).") -%}
@@ -199,7 +198,6 @@
       {%- set property_where = where ~ ", property `" ~ property['name'] ~ "`" -%}
       {%- set upper_name = property['name'] | upper -%}
       {%- do dbt_bigquery_semantic_graph._check_name(property['name'], property_where, errors, warnings) -%}
-      {%- do dbt_bigquery_semantic_graph._check_synonyms(property, property_where, synonyms_seen, warnings) -%}
       {%- if upper_name in local_names -%}
         {%- do errors.append(property_where ~ ": the name is used more than once in this node.") -%}
       {%- endif -%}
@@ -222,7 +220,6 @@
       {%- set measure_where = where ~ ", measure `" ~ measure['name'] ~ "`" -%}
       {%- set upper_name = measure['name'] | upper -%}
       {%- do dbt_bigquery_semantic_graph._check_name(measure['name'], measure_where, errors, warnings) -%}
-      {%- do dbt_bigquery_semantic_graph._check_synonyms(measure, measure_where, synonyms_seen, warnings) -%}
 
       {%- if upper_name in measure_owners -%}
         {%- do errors.append(measure_where ~ ": the name is already used by a measure of " ~ measure_owners[upper_name] ~ ". Measure names must be unique in a graph.") -%}
@@ -272,7 +269,6 @@
   {%- for edge in graph['edges'] -%}
     {%- set where = "edge `" ~ edge['name'] ~ "`" -%}
     {%- do dbt_bigquery_semantic_graph._check_name(edge['name'], where, errors, warnings) -%}
-    {%- do dbt_bigquery_semantic_graph._check_synonyms(edge, where, synonyms_seen, warnings) -%}
     {%- set upper_name = edge['name'] | upper -%}
     {%- if upper_name in element_names -%}
       {%- do errors.append(where ~ ": the name is already used by " ~ element_names[upper_name] ~ ". Node and edge names must be unique in a graph (case-insensitive).") -%}
@@ -327,6 +323,21 @@
       {%- endif -%}
     {%- endif -%}
   {%- endif -%}
+
+  {#- In definition order, so that the warning names the item written later. -#}
+  {%- for node in nodes -%}
+    {%- set where = "node `" ~ node['alias'] ~ "`" -%}
+    {%- do dbt_bigquery_semantic_graph._check_synonyms(node, where, synonyms_seen, warnings) -%}
+    {%- for property in node['properties'] -%}
+      {%- do dbt_bigquery_semantic_graph._check_synonyms(property, where ~ ", property `" ~ property['name'] ~ "`", synonyms_seen, warnings) -%}
+    {%- endfor -%}
+    {%- for measure in node['measures'] -%}
+      {%- do dbt_bigquery_semantic_graph._check_synonyms(measure, where ~ ", measure `" ~ measure['name'] ~ "`", synonyms_seen, warnings) -%}
+    {%- endfor -%}
+  {%- endfor -%}
+  {%- for edge in graph['edges'] -%}
+    {%- do dbt_bigquery_semantic_graph._check_synonyms(edge, "edge `" ~ edge['name'] ~ "`", synonyms_seen, warnings) -%}
+  {%- endfor -%}
 
   {{ return({'errors': errors, 'warnings': warnings, 'notes': notes}) }}
 {% endmacro %}

@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - `measures_match` generic test: compares measures read through `GRAPH_EXPAND` with expressions aggregated over another table.
+- The duplicate synonym warning names the item written later in the definition.
+- CI runs the checks that need no warehouse on dbt 2.0.20 and 2.0.21.
 
 ## 0.1.1
 

@@ -201,6 +201,13 @@ edges:
   {%- do cases.append({'name': 'all_problems_at_once_count_star', 'yaml': yaml, 'expect': 'error', 'contains': 'COUNT(*)'}) -%}
   {%- do cases.append({'name': 'all_problems_at_once_agg', 'yaml': yaml, 'expect': 'error', 'contains': '`AGG(total_sales)` refers to a measure that does not exist'}) -%}
 
+  {%- set yaml -%}
+nodes:
+  - {table: t_orders, alias: Orders, key: order_id, properties: [order_id, amount], measures: [{name: total, expr: "SUM(amount)", synonyms: [sales]}]}
+  - {table: t_customers, alias: Customers, key: customer_id, properties: [customer_id, {name: segment, synonyms: [sales]}]}
+  {%- endset -%}
+  {%- do cases.append({'name': 'duplicate_synonym_names_the_later_item', 'yaml': yaml, 'expect': 'warning', 'contains': 'node `Customers`, property `segment`: synonym `sales` is also used by node `Orders`, measure `total`'}) -%}
+
   {%- do cases.append({'name': 'body_is_not_a_mapping', 'yaml': '- just\n- a list', 'expect': 'error', 'contains': 'must be a YAML mapping'}) -%}
   {%- do cases.append({'name': 'no_nodes', 'yaml': 'nodes: []', 'expect': 'error', 'contains': 'at least one node'}) -%}
 
