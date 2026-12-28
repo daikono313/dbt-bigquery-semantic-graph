@@ -26,12 +26,16 @@
   {%- for property in properties -%}
     {%- set name = dbt_bigquery_semantic_graph._quote_identifier(property['name']) -%}
     {%- set options = dbt_bigquery_semantic_graph._options_clause(property) -%}
-    {%- set item = name if property['expr'] is none else (property['expr'] | string | trim) ~ ' AS ' ~ name -%}
+    {%- set expression = property['expr'] | string | trim -%}
+    {%- set break = '\n      ' if '--' in expression or '#' in expression else ' ' -%}
+    {%- set item = name if property['expr'] is none else expression ~ break ~ 'AS ' ~ name -%}
     {%- do items.append(item ~ (' ' ~ options if options else '')) -%}
   {%- endfor -%}
   {%- for measure in measures -%}
     {%- set options = dbt_bigquery_semantic_graph._options_clause(measure) -%}
-    {%- set item = 'MEASURE(' ~ measure['expr'] | trim ~ ') AS ' ~ dbt_bigquery_semantic_graph._quote_identifier(measure['name']) -%}
+    {%- set expression = measure['expr'] | trim -%}
+    {%- set break = '\n      ' if '--' in expression or '#' in expression else '' -%}
+    {%- set item = 'MEASURE(' ~ expression ~ break ~ ') AS ' ~ dbt_bigquery_semantic_graph._quote_identifier(measure['name']) -%}
     {%- do items.append(item ~ (' ' ~ options if options else '')) -%}
   {%- endfor -%}
   {{ return(items) }}

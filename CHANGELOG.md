@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+- Quote every name in the generated statement. A reserved word such as `Order` or `group` used as a node, edge, property, measure, label or key column name no longer causes a syntax error in BigQuery.
+- `validated()` fails when the model is not materialized as `property_graph`, instead of letting the YAML reach BigQuery as a view.
+- An expression that ends with a line comment no longer breaks the statement. Comments are ignored when measure expressions are checked.
+- `drop_property_graph` operation, and a note that deleted or renamed models leave their graph behind.
+
 ## 0.2.0
 
 - `measures_match` generic test: compares measures read through `GRAPH_EXPAND` with expressions aggregated over another table.

@@ -85,45 +85,45 @@ edges:
   {%- set reference -%}
 CREATE OR REPLACE PROPERTY GRAPH `p`.`d`.`g`
 NODE TABLES (
-  `p`.`d`.`fct_orders` AS Orders KEY (order_id)
+  `p`.`d`.`fct_orders` AS `Orders` KEY (`order_id`)
     DEFAULT LABEL OPTIONS (description = "One row per \"order\".", synonyms = ["purchases"])
     PROPERTIES (
-      order_id,
-      amount,
-      DATE_TRUNC(order_date, MONTH) AS order_month OPTIONS (description = "Month of the order."),
-      MEASURE(SUM(amount)) AS total_amount OPTIONS (description = "注文金額の合計", synonyms = ["売上", "売上高"], extensions = [("unit", "JPY")]),
-      MEASURE(COUNT(DISTINCT order_id)) AS order_count,
-      MEASURE(SAFE_DIVIDE(AGG(total_amount), NULLIF(AGG(order_count), 0))) AS avg_order_value
+      `order_id`,
+      `amount`,
+      DATE_TRUNC(order_date, MONTH) AS `order_month` OPTIONS (description = "Month of the order."),
+      MEASURE(SUM(amount)) AS `total_amount` OPTIONS (description = "注文金額の合計", synonyms = ["売上", "売上高"], extensions = [("unit", "JPY")]),
+      MEASURE(COUNT(DISTINCT order_id)) AS `order_count`,
+      MEASURE(SAFE_DIVIDE(AGG(total_amount), NULLIF(AGG(order_count), 0))) AS `avg_order_value`
     ),
-  `p`.`d`.`dim_customers` AS Customers KEY (customer_id)
+  `p`.`d`.`dim_customers` AS `Customers` KEY (`customer_id`)
     DEFAULT LABEL OPTIONS (description = "A customer.")
-    PROPERTIES ALL COLUMNS EXCEPT (email)
-    LABEL Party
-    PROPERTIES ALL COLUMNS EXCEPT (email),
-  `p`.`d`.`dim_stores` AS Stores KEY (store_id)
+    PROPERTIES ALL COLUMNS EXCEPT (`email`)
+    LABEL `Party`
+    PROPERTIES ALL COLUMNS EXCEPT (`email`),
+  `p`.`d`.`dim_stores` AS `Stores` KEY (`store_id`)
     PROPERTIES ALL COLUMNS,
-  `p`.`d`.`order_lines` AS Lines KEY (order_id, line_no)
-    LABEL Item
+  `p`.`d`.`order_lines` AS `Lines` KEY (`order_id`, `line_no`)
+    LABEL `Item`
     PROPERTIES (
-      order_id,
-      line_no
+      `order_id`,
+      `line_no`
     )
 )
 EDGE TABLES (
-  `p`.`d`.`fct_orders` AS OrdersCustomers KEY (order_id)
-    SOURCE KEY (order_id) REFERENCES Orders (order_id)
-    DESTINATION KEY (customer_id) REFERENCES Customers (customer_id)
+  `p`.`d`.`fct_orders` AS `OrdersCustomers` KEY (`order_id`)
+    SOURCE KEY (`order_id`) REFERENCES `Orders` (`order_id`)
+    DESTINATION KEY (`customer_id`) REFERENCES `Customers` (`customer_id`)
     DEFAULT LABEL OPTIONS (description = "The customer who placed the order.")
     NO PROPERTIES,
-  `p`.`d`.`referrals` AS Referred KEY (referrer_id, referred_id)
-    SOURCE KEY (referrer_id) REFERENCES Customers (customer_id)
-    DESTINATION KEY (referred_id) REFERENCES Customers (customer_id)
+  `p`.`d`.`referrals` AS `Referred` KEY (`referrer_id`, `referred_id`)
+    SOURCE KEY (`referrer_id`) REFERENCES `Customers` (`customer_id`)
+    DESTINATION KEY (`referred_id`) REFERENCES `Customers` (`customer_id`)
     PROPERTIES (
-      referred_on
+      `referred_on`
     ),
-  `p`.`d`.`visits` AS Visited KEY (visit_id)
-    SOURCE KEY (customer_id) REFERENCES Customers (customer_id)
-    DESTINATION KEY (store_id) REFERENCES Stores (store_id)
+  `p`.`d`.`visits` AS `Visited` KEY (`visit_id`)
+    SOURCE KEY (`customer_id`) REFERENCES `Customers` (`customer_id`)
+    DESTINATION KEY (`store_id`) REFERENCES `Stores` (`store_id`)
     PROPERTIES ALL COLUMNS
 )
   {%- endset -%}

@@ -12,8 +12,15 @@ models:
       +static_analysis: "off"
 ```
 
-- `static_analysis: "off"` stops dbt from reading the YAML as SQL. Models that read the graph do not need it.
+- `static_analysis: "off"` stops dbt from reading the YAML as SQL. Without it dbt warns `SyntaxInvalid (dbt0101): mismatched input 'nodes'`. Models that read the graph do not need it.
 - `target/compiled` holds the YAML. The executed statement is written to `target/run` when the model is built.
+- dbt does not drop a graph when its model is deleted or renamed. The old graph stays in BigQuery, and anything that reads it keeps the old definition. Drop it yourself:
+
+  ```bash
+  dbt run-operation dbt_bigquery_semantic_graph.drop_property_graph --args '{name: old_graph}'
+  ```
+
+  `schema` and `database` default to the target.
 - Each run executes `CREATE OR REPLACE PROPERTY GRAPH`. `IF NOT EXISTS` is not offered, because it would keep an old graph after the definition changes.
 
 ## YAML reference
@@ -31,7 +38,7 @@ models:
 | Key | Required | Meaning |
 | --- | --- | --- |
 | `table` | yes | `"{{ ref('model') }}"` or `"{{ source('src', 'table') }}"`, with the quotes. |
-| `alias` | yes | Name of the node. `GRAPH_EXPAND` prefixes its columns with it. |
+| `alias` | yes | Name of the node. `GRAPH_EXPAND` prefixes its columns with it. Names are quoted in the statement, so reserved words such as `Order` work. |
 | `key` | yes | Column or list of columns that identifies a row. |
 | `properties` | no | List of properties. Default: all columns. Required with measures. |
 | `properties_except` | no | Columns to leave out. Not with `properties` or `measures`. |
@@ -288,4 +295,5 @@ Observed in `asia-northeast1` with on-demand pricing on 2026-12-28.
 ## Not supported
 
 - Different properties per label of one element.
+- The `grants` config. It is ignored for graphs.
 - dbt v1.

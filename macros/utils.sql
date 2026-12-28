@@ -28,12 +28,9 @@
 {% endmacro %}
 
 
+{# Always quoted, so that reserved words such as Order or group can be used as names. #}
 {% macro _quote_identifier(name) %}
-  {%- if dbt_bigquery_semantic_graph._is_simple_identifier(name) -%}
-    {{ return(name) }}
-  {%- else -%}
-    {{ return('`' ~ name ~ '`') }}
-  {%- endif -%}
+  {{ return('`' ~ name ~ '`') }}
 {% endmacro %}
 
 
@@ -86,11 +83,33 @@
 {% endmacro %}
 
 
-{# String literals collapse into __STR__, so keywords inside them are not mistaken for SQL. #}
+{# String literals collapse into __STR__ and comments are dropped, so keywords inside them are not mistaken for SQL. #}
 {% macro _expression_tokens(expression) %}
-  {%- set ns = namespace(out='', quote=none, escaped=false) -%}
-  {%- for c in (expression | string) -%}
-    {%- if ns.quote is not none -%}
+  {%- set text = expression | string -%}
+  {%- set length = text | length -%}
+  {%- set ns = namespace(out='', quote=none, escaped=false, comment=none, skip=false) -%}
+  {%- for i in range(length) -%}
+    {%- set c = text[i] -%}
+    {%- set following = text[i + 1] if i + 1 < length else '' -%}
+    {%- if ns.skip -%}
+      {%- set ns.skip = false -%}
+    {%- elif ns.comment == 'line' -%}
+      {%- if c == '\n' -%}
+        {%- set ns.comment = none -%}
+        {%- set ns.out = ns.out ~ ' ' -%}
+      {%- endif -%}
+    {%- elif ns.comment == 'block' -%}
+      {%- if c == '*' and following == '/' -%}
+        {%- set ns.comment = none -%}
+        {%- set ns.skip = true -%}
+        {%- set ns.out = ns.out ~ ' ' -%}
+      {%- endif -%}
+    {%- elif ns.quote is none and ((c == '-' and following == '-') or c == '#') -%}
+      {%- set ns.comment = 'line' -%}
+    {%- elif ns.quote is none and c == '/' and following == '*' -%}
+      {%- set ns.comment = 'block' -%}
+      {%- set ns.skip = true -%}
+    {%- elif ns.quote is not none -%}
       {%- if ns.escaped -%}
         {%- set ns.escaped = false -%}
       {%- elif c == '\\' -%}

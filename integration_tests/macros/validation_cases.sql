@@ -14,6 +14,7 @@ edges:
     ['valid_sum', '{name: total, expr: "SUM(amount)"}', 'clean', ''],
     ['valid_keyword_inside_string', '{name: total, expr: "SUM(IF(CAST(customer_id AS STRING) = \'over where select\', amount, 0))"}', 'clean', ''],
     ['valid_expression_with_keywords', '{name: total, expr: "SUM(CASE WHEN amount IS NOT NULL AND customer_id IN (1, 2) THEN SAFE_CAST(amount AS FLOAT64) * 1.5 ELSE 0 END)"}', 'clean', ''],
+    ['valid_comments_in_expression', '{name: total, expr: "SUM(amount) /* over where */ -- select quantity"}', 'clean', ''],
     ['column_not_in_properties', '{name: total, expr: "SUM(quantity * amount)"}', 'warning', '`quantity` is not a property of node `Orders`'],
     ['valid_derived', '{name: total, expr: "SUM(amount)"}, {name: n, expr: "COUNT(DISTINCT order_id)"}, {name: avg_amount, expr: "SAFE_DIVIDE(AGG(total), NULLIF(AGG(n), 0))"}', 'clean', ''],
     ['count_star', '{name: n, expr: "COUNT(*)"}', 'error', 'COUNT(*)'],

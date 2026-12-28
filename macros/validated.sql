@@ -1,6 +1,12 @@
 {% macro validated() %}
   {%- set body = caller() -%}
   {%- if execute -%}
+    {%- if config.get('materialized') != 'property_graph' -%}
+      {{ exceptions.raise_compiler_error(
+        "property_graph " ~ this.identifier ~ ": the model is materialized as `" ~ config.get('materialized')
+        ~ "`. Set `materialized: property_graph` on the model or its folder."
+      ) }}
+    {%- endif -%}
     {%- set checked = dbt_bigquery_semantic_graph.check_property_graph(fromyaml(body)) -%}
     {%- if flags.WHICH not in ['run', 'build'] -%}
       {%- for note in checked['notes'] -%}

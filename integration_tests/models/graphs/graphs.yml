@@ -20,3 +20,14 @@ models:
               Orders_total_amount: sum(amount)
               Orders_avg_order_value: safe_divide(sum(amount), count(distinct order_id))
             tolerance: 0.000001
+
+  - name: g_edge_cases
+    data_tests:
+      - dbt_bigquery_semantic_graph.measures_match:
+          name: g_edge_cases_match
+          arguments:
+            compare_to: ref('orders_with_customers')
+            dimensions:
+              From_order: segment
+            measures:
+              Order_desc: sum(amount)
