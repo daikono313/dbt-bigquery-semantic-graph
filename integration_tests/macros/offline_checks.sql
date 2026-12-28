@@ -8,14 +8,15 @@
         {%- do failures.append([case['name'], 'expected nothing, got: ' ~ unexpected | join(' | ')]) -%}
       {%- endif -%}
     {%- else -%}
-      {%- set messages = checked[case['expect'] ~ 's'] -%}
+      {%- set kind = 'error' if case['expect'] == 'single_error' else case['expect'] -%}
+      {%- set messages = checked[kind ~ 's'] -%}
       {%- set ns = namespace(found=false) -%}
       {%- for message in messages -%}
         {%- if case['contains'] in message -%}
           {%- set ns.found = true -%}
         {%- endif -%}
       {%- endfor -%}
-      {%- if not ns.found -%}
+      {%- if not ns.found or (case['expect'] == 'single_error' and messages | length != 1) -%}
         {%- do failures.append([case['name'], 'expected ' ~ case['expect'] ~ ' containing "' ~ case['contains'] ~ '", got: ' ~ messages | join(' | ')]) -%}
       {%- endif -%}
     {%- endif -%}

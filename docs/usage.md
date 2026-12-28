@@ -292,6 +292,18 @@ Observed in `asia-northeast1` with on-demand pricing on 2026-12-28.
 - Views, composite keys, non-ASCII names and single-node graphs work.
 - Per the BigQuery docs, replacing a graph does not invalidate cached results.
 
+## Performance
+
+Declare a primary key on the table of every node that an edge points to, for example with a post-hook:
+
+```sql
+ALTER TABLE {{ this }} ADD PRIMARY KEY (customer_id) NOT ENFORCED
+```
+
+`GRAPH_EXPAND` then skips the join to a node whose columns the query does not use. Without the key, every node table is read on every query. See [graph schema best practices](https://docs.cloud.google.com/bigquery/docs/graph-schema-best-practices) and [primary and foreign keys](https://docs.cloud.google.com/bigquery/docs/primary-foreign-keys).
+
+BigQuery does not check the key, and a key that is not unique can give wrong results. Test it with `unique` and `not_null`.
+
 ## Not supported
 
 - Different properties per label of one element.

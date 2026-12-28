@@ -107,7 +107,7 @@
   {%- if '`' in name -%}
     {%- do errors.append(where ~ ": a name cannot contain a backtick.") -%}
   {%- elif not dbt_bigquery_semantic_graph._is_simple_identifier(name) -%}
-    {%- do warnings.append(where ~ ": the name contains characters other than ASCII letters, digits and underscores. It works, but natural-language interfaces handle plain ASCII names more reliably.") -%}
+    {%- do warnings.append(where ~ ": the name is not a plain identifier (ASCII letters, digits and underscores, not starting with a digit). It works, but natural-language interfaces handle plain names more reliably.") -%}
   {%- endif -%}
 {% endmacro %}
 
@@ -231,7 +231,9 @@
     {%- if edge['valid'] -%}
       {%- set where = "edge `" ~ edge['name'] ~ "`" -%}
       {%- do dbt_bigquery_semantic_graph._check_properties(edge, where, 'edge', [], false, property_owners, errors, warnings) -%}
-      {%- do dbt_bigquery_semantic_graph._check_columns(edge['key'] + edge['source_columns'] + edge['source_references'] + edge['destination_columns'] + edge['destination_references'], where, 'a key or `on`', errors) -%}
+      {#- An edge along a foreign key takes its key from the source node, where it is already checked. -#}
+      {%- set own_columns = [] if edge['kind'] == 'reference' else edge['key'] + edge['source_columns'] + edge['source_references'] -%}
+      {%- do dbt_bigquery_semantic_graph._check_columns(own_columns + edge['destination_columns'] + edge['destination_references'], where, 'a key or `on`', errors) -%}
     {%- endif -%}
   {%- endfor -%}
 

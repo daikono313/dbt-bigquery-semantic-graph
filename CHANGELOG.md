@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Docs: declare primary keys on node tables so that `GRAPH_EXPAND` skips unused joins.
+- A backtick in a node key is reported once, not again for each edge that starts at the node.
+- The warning for an unusual name also covers names that start with a digit.
+
 ## 0.2.2
 
 - Check the properties of edges on their own table: duplicate names, and a measure named like an edge property.

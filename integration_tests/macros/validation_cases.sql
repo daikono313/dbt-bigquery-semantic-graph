@@ -1,4 +1,4 @@
-{# expect: ok (no error), clean (no error, no warning), error, warning or note. contains: text the message must include. #}
+{# expect: ok (no error), clean (no error, no warning), error, single_error (exactly one), warning or note. contains: text the message must include. #}
 {% macro validation_cases() %}
   {%- set cases = [] -%}
 
@@ -239,6 +239,15 @@ nodes:
   - {table: t_orders, alias: Orders, key: "order`id"}
   {%- endset -%}
   {%- do cases.append({'name': 'backtick_in_key_column', 'yaml': yaml, 'expect': 'error', 'contains': 'cannot contain a backtick'}) -%}
+
+  {%- set yaml -%}
+nodes:
+  - {table: t_orders, alias: Orders, key: "order`id", properties: [customer_id]}
+  - {table: t_customers, alias: Customers, key: customer_id}
+edges:
+  - {from: Orders, to: Customers, on: {customer_id: customer_id}}
+  {%- endset -%}
+  {%- do cases.append({'name': 'backtick_in_node_key_is_reported_once', 'yaml': yaml, 'expect': 'single_error', 'contains': 'node `Orders`: `key` column'}) -%}
 
   {%- set yaml -%}
 nodes:
