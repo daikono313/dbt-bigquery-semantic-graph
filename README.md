@@ -14,7 +14,7 @@ Requires dbt v2 (`>=2.0.20, <3.0.0`, tested with 2.0.21) and BigQuery. dbt v1 is
 ```yaml
 packages:
   - git: "https://github.com/daikono313/dbt-bigquery-semantic-graph.git"
-    revision: v0.2.2
+    revision: v0.2.3
 ```
 
 ## Use

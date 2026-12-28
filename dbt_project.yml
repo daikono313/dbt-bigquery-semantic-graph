@@ -1,5 +1,5 @@
 name: dbt_bigquery_semantic_graph
-version: "0.2.2"
+version: "0.2.3"
 config-version: 2
 
 require-dbt-version: [">=2.0.20", "<3.0.0"]

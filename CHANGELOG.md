@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.3
 
 - Docs: declare primary keys on node tables so that `GRAPH_EXPAND` skips unused joins.
 - A backtick in a node key is reported once, not again for each edge that starts at the node.
