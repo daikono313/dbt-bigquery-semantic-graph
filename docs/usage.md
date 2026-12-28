@@ -29,7 +29,7 @@ models:
 
 | Key | Required | Meaning |
 | --- | --- | --- |
-| `table` | yes | `"{{ ref('model') }}"`, with the quotes. |
+| `table` | yes | `"{{ ref('model') }}"` or `"{{ source('src', 'table') }}"`, with the quotes. |
 | `alias` | yes | Name of the node. `GRAPH_EXPAND` prefixes its columns with it. |
 | `key` | yes | Column or list of columns that identifies a row. |
 | `properties` | no | List of properties. Default: all columns. Required with measures. |
