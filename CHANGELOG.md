@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `measures_match` generic test: compares measures read through `GRAPH_EXPAND` with expressions aggregated over another table.
+
 ## 0.1.1
 
 - Report structural problems and measure problems in one pass. Previously a structural problem hid the measure problems until the next run.

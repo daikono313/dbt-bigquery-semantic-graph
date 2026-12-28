@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-checks:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dbt-version: ["2.0.20", "2.0.21"]
+    env:
+      GCP_PROJECT: dummy-project
+      BQ_DATASET: dummy_dataset
+      BQ_LOCATION: US
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install dbt
+        run: |
+          curl -fsSL https://public.cdn.getdbt.com/fs/install/install.sh | sh -s -- --version ${{ matrix.dbt-version }}
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Compile the integration project
+        working-directory: integration_tests
+        run: |
+          dbt --version
+          dbt deps --profiles-dir .
+          dbt compile --profiles-dir .
+
+      - name: Run the checks that need no warehouse
+        working-directory: integration_tests
+        run: dbt compile --profiles-dir . --static-analysis off --inline "{{ assert_offline_checks() }}"

@@ -248,6 +248,33 @@ MATCH p = (a:Customer)-[:Referred]->(b:Customer)
 RETURN TO_JSON(p) AS path
 ```
 
+## Testing a graph
+
+`measures_match` compares measures read through `GRAPH_EXPAND` with expressions aggregated over another table or model. It returns the rows that differ.
+
+```yaml
+models:
+  - name: g_orders
+    data_tests:
+      - dbt_bigquery_semantic_graph.measures_match:
+          name: g_orders_by_segment_match
+          arguments:
+            compare_to: ref('orders_with_customers')
+            dimensions:
+              Customers_segment: segment
+            measures:
+              Orders_total_amount: sum(amount)
+              Orders_order_count: count(distinct order_id)
+```
+
+| Argument | Required | Meaning |
+| --- | --- | --- |
+| `compare_to` | yes | Table or model that holds the expected values. |
+| `measures` | yes | `{ graph_measure_column: expression over compare_to }` |
+| `dimensions` | no | `{ graph_column: expression over compare_to }`. Without it, totals are compared. |
+| `start_node` | no | Passed to `GRAPH_EXPAND`. |
+| `tolerance` | no | Allowed absolute difference. Default `0`. Set it for ratios and other floats. |
+
 ## `GRAPH_EXPAND` behavior
 
 Observed in `asia-northeast1` with on-demand pricing on 2026-12-28.

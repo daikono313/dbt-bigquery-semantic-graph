@@ -1,0 +1,22 @@
+models:
+  - name: g_orders
+    data_tests:
+      - dbt_bigquery_semantic_graph.measures_match:
+          name: g_orders_totals_match_fct_orders
+          arguments:
+            compare_to: ref('fct_orders')
+            measures:
+              Orders_total_amount: sum(amount)
+              Orders_order_count: count(distinct order_id)
+      - dbt_bigquery_semantic_graph.measures_match:
+          name: g_orders_by_segment_and_month_match
+          arguments:
+            compare_to: ref('orders_with_customers')
+            start_node: Orders
+            dimensions:
+              Customers_segment: segment
+              Orders_order_month: date_trunc(order_date, month)
+            measures:
+              Orders_total_amount: sum(amount)
+              Orders_avg_order_value: safe_divide(sum(amount), count(distinct order_id))
+            tolerance: 0.000001
