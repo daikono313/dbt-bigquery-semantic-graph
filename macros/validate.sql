@@ -87,6 +87,44 @@
 {% endmacro %}
 
 
+{# Labels of an element. Without `labels`, the element has one label named like the element. #}
+{% macro _effective_labels(element, name) %}
+  {{ return(element['labels'] if element['labels'] | length > 0 else [name]) }}
+{% endmacro %}
+
+
+{% macro _check_labels(element, name, where, kind, label_owners, errors, warnings) %}
+  {%- set seen = [] -%}
+  {%- set upper_labels = dbt_bigquery_semantic_graph._upper_list(element['labels']) -%}
+  {%- for label in element['labels'] -%}
+    {%- do dbt_bigquery_semantic_graph._check_name(label, where ~ ", label `" ~ label ~ "`", errors, warnings) -%}
+    {%- if label | upper in seen -%}
+      {%- do errors.append(where ~ ": label `" ~ label ~ "` is listed more than once.") -%}
+    {%- endif -%}
+    {%- do seen.append(label | upper) -%}
+  {%- endfor -%}
+  {%- set has_metadata = element['description'] or element['synonyms'] | length > 0 or element['extensions'] | length > 0 -%}
+  {%- if element['labels'] | length > 0 and has_metadata and name | upper not in upper_labels -%}
+    {%- do errors.append(where ~ ": `description`, `synonyms` and `extensions` belong to the default label. Add `" ~ name ~ "` to `labels`, or remove them.") -%}
+  {%- endif -%}
+
+  {%- set signature = none if element['all_columns'] else dbt_bigquery_semantic_graph._upper_list(element['properties'] | map(attribute='name') | list) | sort | join(', ') -%}
+  {%- for label in dbt_bigquery_semantic_graph._effective_labels(element, name) -%}
+    {%- set key = label | upper -%}
+    {%- if key not in label_owners -%}
+      {%- do label_owners.update({key: {'where': where, 'kind': kind, 'signature': signature}}) -%}
+    {%- else -%}
+      {%- set owner = label_owners[key] -%}
+      {%- if owner['kind'] != kind -%}
+        {%- do errors.append(where ~ ": label `" ~ label ~ "` is already used by " ~ owner['where'] ~ ". A node and an edge cannot share a label.") -%}
+      {%- elif signature is not none and owner['signature'] is not none and signature != owner['signature'] -%}
+        {%- do errors.append(where ~ ": label `" ~ label ~ "` is also used by " ~ owner['where'] ~ " with different properties (" ~ owner['signature'] | lower ~ "). Elements that share a label must list the same properties.") -%}
+      {%- endif -%}
+    {%- endif -%}
+  {%- endfor -%}
+{% endmacro %}
+
+
 {% macro _check_synonyms(item, where, seen, warnings) %}
   {%- for synonym in item['synonyms'] -%}
     {%- set key = synonym | string | lower -%}
@@ -113,6 +151,7 @@
   {%- set measure_owners = {} -%}
   {%- set synonyms_seen = {} -%}
   {%- set nodes_by_alias = {} -%}
+  {%- set label_owners = {} -%}
 
   {%- for node in graph['nodes'] -%}
     {%- set where = "node `" ~ node['alias'] ~ "`" -%}
@@ -129,13 +168,14 @@
     {%- if node['key'] | length == 0 -%}
       {%- do errors.append(where ~ ": `key` must name at least one column.") -%}
     {%- endif -%}
-    {%- if node['measures'] | length > 0 and node['properties'] is none -%}
-      {%- do errors.append(where ~ ": a node with measures must list its `properties`. BigQuery does not accept measures together with `PROPERTIES ALL COLUMNS`.") -%}
+    {%- do dbt_bigquery_semantic_graph._check_labels(node, node['alias'], where, 'node', label_owners, errors, warnings) -%}
+    {%- if node['measures'] | length > 0 and node['all_columns'] -%}
+      {%- do errors.append(where ~ ": a node with measures must list its `properties`. BigQuery does not accept measures together with all columns.") -%}
     {%- endif -%}
 
     {%- set upper_key = dbt_bigquery_semantic_graph._upper_list(node['key']) -%}
     {%- set local_names = [] -%}
-    {%- for property in (node['properties'] or []) -%}
+    {%- for property in node['properties'] -%}
       {%- set property_where = where ~ ", property `" ~ property['name'] ~ "`" -%}
       {%- set upper_name = property['name'] | upper -%}
       {%- do dbt_bigquery_semantic_graph._check_name(property['name'], property_where, errors, warnings) -%}
@@ -213,6 +253,7 @@
     {%- endif -%}
 
     {%- if edge['valid'] and edge['source_node'] in nodes_by_alias and edge['destination_node'] in nodes_by_alias -%}
+      {%- do dbt_bigquery_semantic_graph._check_labels(edge, edge['name'], where, 'edge', label_owners, errors, warnings) -%}
       {%- set source = nodes_by_alias[edge['source_node']] -%}
       {%- set destination = nodes_by_alias[edge['destination_node']] -%}
       {%- if edge['key'] | length == 0 -%}

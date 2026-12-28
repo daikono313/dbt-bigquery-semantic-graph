@@ -29,6 +29,8 @@ Each model becomes one graph, named like the model. A project can have any numbe
 
 Running the model executes one `CREATE OR REPLACE PROPERTY GRAPH` statement. No data is copied.
 
+The graph is replaced on every run. `CREATE PROPERTY GRAPH IF NOT EXISTS` is deliberately not offered: it would leave an existing graph untouched after you add a node or change a measure.
+
 ## YAML reference
 
 ### Graph
@@ -46,8 +48,10 @@ Running the model executes one `CREATE OR REPLACE PROPERTY GRAPH` statement. No 
 | `table` | yes | The table or view. Use `"{{ ref('model') }}"`, with the quotes. |
 | `alias` | yes | Name of the node in the graph. It is also the label, and the prefix of the columns that `GRAPH_EXPAND` returns. |
 | `key` | yes | Column, or list of columns, that identifies a row. BigQuery does not check that the key is unique. |
-| `properties` | no | List of properties. Omit it to expose all columns. A node with measures must list its properties. |
+| `properties` | no | List of properties. Omit it, or write `all`, to expose all columns. A node with measures must list its properties. |
+| `properties_except` | no | List of columns to leave out. All other columns are exposed. Cannot be combined with `properties` or `measures`. |
 | `measures` | no | List of measures. |
+| `labels` | no | List of label names. See [Labels](#labels). |
 | `description`, `synonyms`, `extensions` | no | Metadata of the node. |
 
 ### Property
@@ -104,6 +108,7 @@ This is the form to use for star and snowflake schemas. The edge is defined on t
 | `to` | yes | Alias of the referenced node. |
 | `on` | yes | Mapping of a column of the `from` table to a key column of the `to` node. Use several entries for a composite key. |
 | `name` | no | Name of the edge. Defaults to `<from>_<to>`. Required when two edges connect the same pair of nodes. |
+| `labels` | no | List of label names. See [Labels](#labels). |
 | `description`, `synonyms`, `extensions` | no | Metadata of the edge. |
 
 ```yaml
@@ -126,7 +131,9 @@ Use this form for a relationship stored in its own table that you read with GQL.
 | `key` | yes | Column, or list of columns, that identifies a row of the edge table. |
 | `source` | yes | `node`: alias of the source node. `on`: mapping of an edge table column to a column of that node. |
 | `destination` | yes | Same shape as `source`, for the destination node. |
-| `properties` | no | List of properties of the edge. Defaults to none. |
+| `properties` | no | List of properties of the edge, or `all` for all columns. Defaults to none. |
+| `properties_except` | no | List of columns to leave out. All other columns are exposed. |
+| `labels` | no | List of label names. See [Labels](#labels). |
 | `description`, `synonyms`, `extensions` | no | Metadata of the edge. |
 
 ```yaml
@@ -138,6 +145,38 @@ edges:
     destination: { node: Customer, on: { referred_id: customer_id } }
     properties: [referred_on]
 ```
+
+### Labels
+
+Without `labels`, a node or edge has one label, named like the node or edge. GQL matches on it: `MATCH (c:Customers)`.
+
+`labels` replaces that with the labels you list. Use it to give several tables a common label, or one table several labels.
+
+```yaml
+nodes:
+  - table: "{{ ref('dim_customers') }}"
+    alias: Customers
+    key: customer_id
+    labels: [Party]
+    properties:
+      - name: id
+        expr: customer_id
+      - name
+
+  - table: "{{ ref('dim_suppliers') }}"
+    alias: Suppliers
+    key: supplier_id
+    labels: [Party]
+    properties:
+      - name: id
+        expr: supplier_id
+      - name
+```
+
+- Include the name of the node or edge in the list to keep its default label. `description`, `synonyms` and `extensions` are attached to that label, so they require it.
+- Elements that share a label must expose the same property names.
+- Measures are declared on the first label of the list.
+- `GRAPH_EXPAND` names its columns after the alias of the node, whatever the labels are.
 
 ### Metadata
 
@@ -181,6 +220,10 @@ nodes:
 | `AGG()` of a measure that does not exist or belongs to another node | Rejects the statement with `Unrecognized name` |
 | Measures that reference each other in a cycle | Rejects the statement |
 | Edge that refers to an unknown node | Rejects the statement |
+| Label shared by elements with different properties | Rejects the statement |
+| Label shared by a node and an edge, or listed twice | Not verified |
+| `description`, `synonyms` or `extensions` on an element whose `labels` leave out its own name | Not expressible in the statement |
+| `properties` together with `properties_except` | Not applicable |
 
 With `graph_expand_checks` on, these are errors too. BigQuery creates such a graph without complaint, and the problem only shows when the graph is queried:
 
@@ -246,6 +289,30 @@ from GRAPH_TABLE(
 
 Measures cannot be read with GQL.
 
+## Other things you can do with a graph
+
+### See which columns `GRAPH_EXPAND` returns
+
+```bash
+dbt run-operation dbt_bigquery_semantic_graph.show_graph_expand_schema --args '{graph: g_orders}'
+```
+
+It logs each column, its type, and whether it is a measure. Add `start_node: Orders` to the arguments for a graph with more than one root. It calls `BQ.SHOW_GRAPH_EXPAND_SCHEMA`. When two edges lead into the same node, that procedure listed the columns of the node without the edge prefix that `GRAPH_EXPAND` really returned, so check such graphs with a query.
+
+### Draw the graph
+
+BigQuery Studio shows a graph when a GQL query returns graph elements as JSON. Return paths, and open the Graph tab of the result. See [Visualize graphs](https://docs.cloud.google.com/bigquery/docs/graph-visualization).
+
+```sql
+GRAPH my_dataset.g_referrals
+MATCH p = (a:Customer)-[:Referred]->(b:Customer)
+RETURN TO_JSON(p) AS path
+```
+
+### Give context to natural-language interfaces
+
+Descriptions, synonyms and measures are stored with the graph, where agents that query BigQuery in natural language can read them. See the [BigQuery Graph overview](https://docs.cloud.google.com/bigquery/docs/graph-overview). `extensions` carries any further key and value, for example a unit.
+
 ## Observed behavior of `GRAPH_EXPAND`
 
 Observed on BigQuery in `asia-northeast1` with on-demand pricing on 2026-12-28. BigQuery may change this.
@@ -262,8 +329,6 @@ The BigQuery documentation also states that replacing a graph does not invalidat
 
 ## Not supported
 
-- Custom labels (`LABEL name`) and more than one label per node or edge.
-- `PROPERTIES ALL COLUMNS EXCEPT (...)`.
-- Exposing all columns of an edge on its own table.
+- Different properties per label of the same node or edge. Every label of an element exposes the same properties.
 - `CREATE PROPERTY GRAPH IF NOT EXISTS`. The graph is always replaced.
 - dbt v1.

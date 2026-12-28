@@ -153,6 +153,44 @@ nodes:
   {%- endset -%}
   {%- do cases.append({'name': 'unknown_node_key', 'yaml': yaml, 'expect': 'error', 'contains': 'unknown key `mesures`'}) -%}
 
+  {%- set yaml -%}
+nodes:
+  - {table: t_customers, alias: Customers, key: customer_id, labels: [Customers, Party], properties: [customer_id], description: A customer.}
+  - {table: t_suppliers, alias: Suppliers, key: supplier_id, labels: [Party], properties: [{name: customer_id, expr: supplier_id}]}
+  {%- endset -%}
+  {%- do cases.append({'name': 'shared_label_with_same_properties_is_allowed', 'yaml': yaml, 'expect': 'ok', 'contains': ''}) -%}
+
+  {%- set yaml -%}
+nodes:
+  - {table: t_customers, alias: Customers, key: customer_id, labels: [Party], properties: [customer_id]}
+  - {table: t_suppliers, alias: Suppliers, key: supplier_id, labels: [Party], properties: [supplier_id]}
+  {%- endset -%}
+  {%- do cases.append({'name': 'shared_label_with_different_properties', 'yaml': yaml, 'expect': 'error', 'contains': 'must list the same properties'}) -%}
+
+  {%- set yaml -%}
+nodes:
+  - {table: t_customers, alias: Customers, key: customer_id, labels: [Party], description: A customer.}
+  {%- endset -%}
+  {%- do cases.append({'name': 'metadata_without_default_label', 'yaml': yaml, 'expect': 'error', 'contains': 'belong to the default label'}) -%}
+
+  {%- set yaml -%}
+nodes:
+  - {table: t_customers, alias: Customers, key: customer_id, labels: [Party, party]}
+  {%- endset -%}
+  {%- do cases.append({'name': 'label_listed_twice', 'yaml': yaml, 'expect': 'error', 'contains': 'listed more than once'}) -%}
+
+  {%- set yaml -%}
+nodes:
+  - {table: t_customers, alias: Customers, key: customer_id, properties: [customer_id], properties_except: [segment]}
+  {%- endset -%}
+  {%- do cases.append({'name': 'properties_and_properties_except', 'yaml': yaml, 'expect': 'error', 'contains': 'either `properties` or `properties_except`'}) -%}
+
+  {%- set yaml -%}
+nodes:
+  - {table: t_orders, alias: Orders, key: order_id, properties_except: [note], measures: [{name: total, expr: "SUM(amount)"}]}
+  {%- endset -%}
+  {%- do cases.append({'name': 'measures_with_properties_except', 'yaml': yaml, 'expect': 'error', 'contains': 'must list its `properties`'}) -%}
+
   {%- do cases.append({'name': 'body_is_not_a_mapping', 'yaml': '- just\n- a list', 'expect': 'error', 'contains': 'must be a YAML mapping'}) -%}
   {%- do cases.append({'name': 'no_nodes', 'yaml': 'nodes: []', 'expect': 'error', 'contains': 'at least one node'}) -%}
 

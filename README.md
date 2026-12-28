@@ -4,7 +4,7 @@ A dbt package that lets you declare [BigQuery Graph](https://docs.cloud.google.c
 [measures](https://docs.cloud.google.com/bigquery/docs/graph-measures) in YAML and build them with the rest of your dbt project.
 
 - A graph is a dbt model with `materialized='property_graph'`. It is built after the tables it references.
-- Nodes, edges, measures, derived measures, descriptions, synonyms and extensions are declared in YAML.
+- Nodes, edges, measures, derived measures, labels, descriptions, synonyms and extensions are declared in YAML.
 - Definitions that BigQuery would reject, or that `GRAPH_EXPAND` cannot read, are reported by dbt before any statement is sent.
 
 ## Requirements

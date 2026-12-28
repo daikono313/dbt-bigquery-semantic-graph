@@ -29,7 +29,7 @@
 {% macro _normalize_properties(raw, where, errors) %}
   {%- set properties = [] -%}
   {%- if raw is string or raw is mapping -%}
-    {%- do errors.append(where ~ ": `properties` must be a list.") -%}
+    {%- do errors.append(where ~ ": `properties` must be a list, or `all`.") -%}
   {%- else -%}
     {%- for item in raw -%}
       {%- if item is mapping -%}
@@ -48,6 +48,40 @@
     {%- endfor -%}
   {%- endif -%}
   {{ return(properties) }}
+{% endmacro %}
+
+
+{# Which columns an element exposes: a list of properties, all columns, or all columns except some. #}
+{% macro _normalize_property_selection(raw, default_all, where, errors) %}
+  {%- set raw_properties = raw.get('properties') -%}
+  {%- set raw_except = raw.get('properties_except') -%}
+  {%- set selection = {'properties': [], 'all_columns': false, 'except': []} -%}
+  {%- if raw_except is not none -%}
+    {%- if raw_properties is not none and raw_properties != 'all' -%}
+      {%- do errors.append(where ~ ": use either `properties` or `properties_except`, not both.") -%}
+    {%- endif -%}
+    {%- do selection.update({'all_columns': true, 'except': dbt_bigquery_semantic_graph._as_list(raw_except)}) -%}
+  {%- elif raw_properties == 'all' or (raw_properties is none and default_all) -%}
+    {%- do selection.update({'all_columns': true}) -%}
+  {%- elif raw_properties is not none -%}
+    {%- do selection.update({'properties': dbt_bigquery_semantic_graph._normalize_properties(raw_properties, where, errors)}) -%}
+  {%- endif -%}
+  {{ return(selection) }}
+{% endmacro %}
+
+
+{% macro _normalize_labels(raw, where, errors) %}
+  {%- set labels = [] -%}
+  {%- if raw.get('labels') is not none -%}
+    {%- if raw['labels'] is mapping -%}
+      {%- do errors.append(where ~ ": `labels` must be a list of names.") -%}
+    {%- else -%}
+      {%- for label in dbt_bigquery_semantic_graph._as_list(raw['labels']) -%}
+        {%- do labels.append(label | string) -%}
+      {%- endfor -%}
+    {%- endif -%}
+  {%- endif -%}
+  {{ return(labels) }}
 {% endmacro %}
 
 
@@ -93,7 +127,7 @@
 
 {% macro _normalize_node(raw, index, errors) %}
   {%- set where = "node `" ~ raw.get('alias', index) ~ "`" -%}
-  {%- do dbt_bigquery_semantic_graph._check_keys(raw, ['table', 'alias', 'key', 'description', 'synonyms', 'extensions', 'properties', 'measures'], where, errors) -%}
+  {%- do dbt_bigquery_semantic_graph._check_keys(raw, ['table', 'alias', 'key', 'labels', 'description', 'synonyms', 'extensions', 'properties', 'properties_except', 'measures'], where, errors) -%}
   {%- set node = dbt_bigquery_semantic_graph._normalize_metadata(raw, where, errors) -%}
   {%- for required in ['table', 'alias', 'key'] -%}
     {%- if raw.get(required) is none -%}
@@ -104,12 +138,10 @@
     'table': raw.get('table'),
     'alias': raw.get('alias') | string,
     'key': dbt_bigquery_semantic_graph._as_list(raw.get('key')),
-    'properties': none,
+    'labels': dbt_bigquery_semantic_graph._normalize_labels(raw, where, errors),
     'measures': [],
   }) -%}
-  {%- if raw.get('properties') is not none -%}
-    {%- do node.update({'properties': dbt_bigquery_semantic_graph._normalize_properties(raw['properties'], where, errors)}) -%}
-  {%- endif -%}
+  {%- do node.update(dbt_bigquery_semantic_graph._normalize_property_selection(raw, true, where, errors)) -%}
   {%- if raw.get('measures') is not none -%}
     {%- do node.update({'measures': dbt_bigquery_semantic_graph._normalize_measures(raw['measures'], where, errors)}) -%}
   {%- endif -%}
@@ -129,7 +161,7 @@
   {%- if is_reference and is_table -%}
     {%- do errors.append(where ~ ": use either `from`/`to`/`on` or `table`/`key`/`source`/`destination`, not both.") -%}
   {%- elif is_reference -%}
-    {%- do dbt_bigquery_semantic_graph._check_keys(raw, ['name', 'from', 'to', 'on', 'description', 'synonyms', 'extensions'], where, errors) -%}
+    {%- do dbt_bigquery_semantic_graph._check_keys(raw, ['name', 'from', 'to', 'on', 'labels', 'description', 'synonyms', 'extensions'], where, errors) -%}
     {%- set ns = namespace(ok=true) -%}
     {%- for required in ['from', 'to', 'on'] -%}
       {%- if raw.get(required) is none -%}
@@ -157,11 +189,14 @@
         'destination_node': raw['to'],
         'destination_columns': destination['columns'],
         'destination_references': destination['references'],
+        'labels': dbt_bigquery_semantic_graph._normalize_labels(raw, where, errors),
         'properties': [],
+        'all_columns': false,
+        'except': [],
       }) -%}
     {%- endif -%}
   {%- elif is_table -%}
-    {%- do dbt_bigquery_semantic_graph._check_keys(raw, ['name', 'table', 'key', 'source', 'destination', 'properties', 'description', 'synonyms', 'extensions'], where, errors) -%}
+    {%- do dbt_bigquery_semantic_graph._check_keys(raw, ['name', 'table', 'key', 'source', 'destination', 'labels', 'properties', 'properties_except', 'description', 'synonyms', 'extensions'], where, errors) -%}
     {%- set ns = namespace(ok=true) -%}
     {%- for required in ['name', 'table', 'key', 'source', 'destination'] -%}
       {%- if raw.get(required) is none -%}
@@ -197,8 +232,9 @@
         'destination_node': raw['destination']['node'],
         'destination_columns': endpoints['destination']['columns'],
         'destination_references': endpoints['destination']['references'],
-        'properties': dbt_bigquery_semantic_graph._normalize_properties(raw.get('properties', []), where, errors),
+        'labels': dbt_bigquery_semantic_graph._normalize_labels(raw, where, errors),
       }) -%}
+      {%- do edge.update(dbt_bigquery_semantic_graph._normalize_property_selection(raw, false, where, errors)) -%}
     {%- endif -%}
   {%- else -%}
     {%- do errors.append(where ~ ": an edge needs `from`, `to` and `on`.") -%}

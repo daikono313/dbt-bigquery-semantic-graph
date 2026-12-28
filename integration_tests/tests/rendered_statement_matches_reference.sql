@@ -25,9 +25,16 @@ nodes:
   - table: "`p`.`d`.`dim_customers`"
     alias: Customers
     key: customer_id
+    labels: [Customers, Party]
+    description: A customer.
+    properties_except: [email]
+  - table: "`p`.`d`.`dim_stores`"
+    alias: Stores
+    key: store_id
   - table: "`p`.`d`.`order_lines`"
     alias: Lines
     key: [order_id, line_no]
+    labels: [Item]
     properties: [order_id, line_no]
 edges:
   - name: OrdersCustomers
@@ -41,6 +48,12 @@ edges:
     source: { node: Customers, on: { referrer_id: customer_id } }
     destination: { node: Customers, on: { referred_id: customer_id } }
     properties: [referred_on]
+  - name: Visited
+    table: "`p`.`d`.`visits`"
+    key: visit_id
+    source: { node: Customers, on: { customer_id: customer_id } }
+    destination: { node: Stores, on: { store_id: store_id } }
+    properties: all
 {%- endset -%}
 
 {%- set reference -%}
@@ -57,8 +70,14 @@ NODE TABLES (
       MEASURE(SAFE_DIVIDE(AGG(total_amount), NULLIF(AGG(order_count), 0))) AS avg_order_value
     ),
   `p`.`d`.`dim_customers` AS Customers KEY (customer_id)
+    DEFAULT LABEL OPTIONS (description = "A customer.")
+    PROPERTIES ALL COLUMNS EXCEPT (email)
+    LABEL Party
+    PROPERTIES ALL COLUMNS EXCEPT (email),
+  `p`.`d`.`dim_stores` AS Stores KEY (store_id)
     PROPERTIES ALL COLUMNS,
   `p`.`d`.`order_lines` AS Lines KEY (order_id, line_no)
+    LABEL Item
     PROPERTIES (
       order_id,
       line_no
@@ -75,7 +94,11 @@ EDGE TABLES (
     DESTINATION KEY (referred_id) REFERENCES Customers (customer_id)
     PROPERTIES (
       referred_on
-    )
+    ),
+  `p`.`d`.`visits` AS Visited KEY (visit_id)
+    SOURCE KEY (customer_id) REFERENCES Customers (customer_id)
+    DESTINATION KEY (store_id) REFERENCES Stores (store_id)
+    PROPERTIES ALL COLUMNS
 )
 {%- endset -%}
 

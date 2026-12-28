@@ -38,21 +38,13 @@
 {% endmacro %}
 
 
-{% macro _element_lines(element, name, key_lines, properties, measures) %}
+{% macro _properties_lines(element, measures) %}
   {%- set lines = [] -%}
-  {%- do lines.append('  ' ~ element['table'] ~ ' AS ' ~ dbt_bigquery_semantic_graph._quote_identifier(name)
-      ~ ' KEY (' ~ dbt_bigquery_semantic_graph._quote_identifiers(element['key']) ~ ')') -%}
-  {%- for line in key_lines -%}
-    {%- do lines.append('    ' ~ line) -%}
-  {%- endfor -%}
-  {%- set options = dbt_bigquery_semantic_graph._options_clause(element) -%}
-  {%- if options -%}
-    {%- do lines.append('    DEFAULT LABEL ' ~ options) -%}
-  {%- endif -%}
-  {%- if properties is none -%}
-    {%- do lines.append('    PROPERTIES ALL COLUMNS') -%}
+  {%- if element['all_columns'] -%}
+    {%- set except = ' EXCEPT (' ~ dbt_bigquery_semantic_graph._quote_identifiers(element['except']) ~ ')' if element['except'] | length > 0 else '' -%}
+    {%- do lines.append('    PROPERTIES ALL COLUMNS' ~ except) -%}
   {%- else -%}
-    {%- set items = dbt_bigquery_semantic_graph._property_items(properties, measures) -%}
+    {%- set items = dbt_bigquery_semantic_graph._property_items(element['properties'], measures) -%}
     {%- if items | length == 0 -%}
       {%- do lines.append('    NO PROPERTIES') -%}
     {%- else -%}
@@ -60,6 +52,34 @@
       {%- do lines.append('      ' ~ items | join(',\n      ')) -%}
       {%- do lines.append('    )') -%}
     {%- endif -%}
+  {%- endif -%}
+  {{ return(lines) }}
+{% endmacro %}
+
+
+{% macro _element_lines(element, name, key_lines, measures) %}
+  {%- set lines = [] -%}
+  {%- do lines.append('  ' ~ element['table'] ~ ' AS ' ~ dbt_bigquery_semantic_graph._quote_identifier(name)
+      ~ ' KEY (' ~ dbt_bigquery_semantic_graph._quote_identifiers(element['key']) ~ ')') -%}
+  {%- for line in key_lines -%}
+    {%- do lines.append('    ' ~ line) -%}
+  {%- endfor -%}
+  {%- set options = dbt_bigquery_semantic_graph._options_clause(element) -%}
+  {%- if element['labels'] | length == 0 -%}
+    {%- if options -%}
+      {%- do lines.append('    DEFAULT LABEL ' ~ options) -%}
+    {%- endif -%}
+    {%- do lines.extend(dbt_bigquery_semantic_graph._properties_lines(element, measures)) -%}
+  {%- else -%}
+    {#- Measures are declared once, on the first label. -#}
+    {%- for label in element['labels'] -%}
+      {%- if label | upper == name | upper -%}
+        {%- do lines.append('    DEFAULT LABEL' ~ (' ' ~ options if options else '')) -%}
+      {%- else -%}
+        {%- do lines.append('    LABEL ' ~ dbt_bigquery_semantic_graph._quote_identifier(label)) -%}
+      {%- endif -%}
+      {%- do lines.extend(dbt_bigquery_semantic_graph._properties_lines(element, measures if loop.first else [])) -%}
+    {%- endfor -%}
   {%- endif -%}
   {{ return(lines | join('\n')) }}
 {% endmacro %}
@@ -69,7 +89,7 @@
 {% macro render_property_graph(relation, graph) %}
   {%- set nodes = [] -%}
   {%- for node in graph['nodes'] -%}
-    {%- do nodes.append(dbt_bigquery_semantic_graph._element_lines(node, node['alias'], [], node['properties'], node['measures'])) -%}
+    {%- do nodes.append(dbt_bigquery_semantic_graph._element_lines(node, node['alias'], [], node['measures'])) -%}
   {%- endfor -%}
 
   {%- set edges = [] -%}
@@ -82,7 +102,7 @@
         ~ dbt_bigquery_semantic_graph._quote_identifier(edge['destination_node'])
         ~ ' (' ~ dbt_bigquery_semantic_graph._quote_identifiers(edge['destination_references']) ~ ')',
     ] -%}
-    {%- do edges.append(dbt_bigquery_semantic_graph._element_lines(edge, edge['name'], key_lines, edge['properties'], [])) -%}
+    {%- do edges.append(dbt_bigquery_semantic_graph._element_lines(edge, edge['name'], key_lines, [])) -%}
   {%- endfor -%}
 
   {%- set statement = 'CREATE OR REPLACE PROPERTY GRAPH ' ~ relation ~ '\nNODE TABLES (\n' ~ nodes | join(',\n') ~ '\n)' -%}
