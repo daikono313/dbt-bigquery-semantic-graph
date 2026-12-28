@@ -85,7 +85,6 @@
 {% endmacro %}
 
 
-{# Renders a normalized graph as one CREATE OR REPLACE PROPERTY GRAPH statement. #}
 {% macro render_property_graph(relation, graph) %}
   {%- set nodes = [] -%}
   {%- for node in graph['nodes'] -%}

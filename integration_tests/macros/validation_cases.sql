@@ -1,7 +1,4 @@
-{#
-  Each case is a graph definition and what the checks must report for it.
-  expect: 'ok' (no errors), 'error', 'warning' or 'note'. contains: text the message must include.
-#}
+{# expect: ok, error, warning or note. contains: text the message must include. #}
 {% macro validation_cases() %}
   {%- set cases = [] -%}
 

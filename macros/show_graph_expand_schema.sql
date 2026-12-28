@@ -1,4 +1,3 @@
-{# Logs the columns that GRAPH_EXPAND returns for a graph model, and which of them are measures. #}
 {% macro show_graph_expand_schema(graph, start_node=none) %}
   {%- set relation = ref(graph) -%}
   {%- set name = relation.database ~ '.' ~ relation.schema ~ '.' ~ relation.identifier -%}

@@ -51,7 +51,6 @@
 {% endmacro %}
 
 
-{# Which columns an element exposes: a list of properties, all columns, or all columns except some. #}
 {% macro _normalize_property_selection(raw, default_all, where, errors) %}
   {%- set raw_properties = raw.get('properties') -%}
   {%- set raw_except = raw.get('properties_except') -%}
@@ -243,10 +242,6 @@
 {% endmacro %}
 
 
-{#
-  Turns the parsed YAML body into one fixed shape, so that validation and
-  rendering do not deal with shorthand. Returns {'graph': ..., 'errors': [...]}.
-#}
 {% macro normalize_property_graph(definition) %}
   {%- set errors = [] -%}
   {%- set nodes = [] -%}

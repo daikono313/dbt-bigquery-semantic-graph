@@ -13,7 +13,6 @@
 {% endmacro %}
 
 
-{# Checks one measure expression. Returns {'errors': [...], 'references': [upper-cased measure names]}. #}
 {% macro _check_measure_expression(expression) %}
   {%- set errors = [] -%}
   {%- set references = [] -%}
@@ -87,7 +86,6 @@
 {% endmacro %}
 
 
-{# Labels of an element. Without `labels`, the element has one label named like the element. #}
 {% macro _effective_labels(element, name) %}
   {{ return(element['labels'] if element['labels'] | length > 0 else [name]) }}
 {% endmacro %}
@@ -137,11 +135,6 @@
 {% endmacro %}
 
 
-{#
-  Checks a normalized graph against the rules BigQuery enforces when the graph
-  is created or read through GRAPH_EXPAND.
-  Returns {'errors': [...], 'warnings': [...], 'notes': [...]}.
-#}
 {% macro validate_property_graph(graph) %}
   {%- set errors = [] -%}
   {%- set warnings = [] -%}
@@ -304,7 +297,6 @@
 {% endmacro %}
 
 
-{# Normalizes and validates a parsed YAML body in one call. #}
 {% macro check_property_graph(definition) %}
   {%- set normalized = dbt_bigquery_semantic_graph.normalize_property_graph(definition) -%}
   {%- if normalized['errors'] | length > 0 -%}

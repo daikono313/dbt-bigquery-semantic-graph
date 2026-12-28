@@ -61,7 +61,6 @@
 {% endmacro %}
 
 
-{# Names that sit on a cycle of the directed pairs [from, to]. Empty when there is no cycle. #}
 {% macro _cycle_members(names, pairs) %}
   {%- set ns = namespace(remaining=names, changed=true) -%}
   {%- for _ in range(names | length) -%}
@@ -87,7 +86,7 @@
 {% endmacro %}
 
 
-{# Upper-cased tokens of a SQL expression. String literals collapse into __STR__. #}
+{# String literals collapse into __STR__, so keywords inside them are not mistaken for SQL. #}
 {% macro _expression_tokens(expression) %}
   {%- set ns = namespace(out='', quote=none, escaped=false) -%}
   {%- for c in (expression | string) -%}

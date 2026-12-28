@@ -1,8 +1,7 @@
 name: dbt_bigquery_semantic_graph
-version: "0.0.1"
+version: "0.1.0"
 config-version: 2
 
-# Pinned to the one version this package is tested with.
-require-dbt-version: "=2.0.20"
+require-dbt-version: [">=2.0.20", "<3.0.0"]
 
 macro-paths: ["macros"]
